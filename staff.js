@@ -1,0 +1,154 @@
+const login=document.querySelector('#login'),panel=document.querySelector('#staff-panel'),queue=document.querySelector('#queue');
+const feedback=document.querySelector('#staff-error'),stock=document.querySelector('#stock'),filter=document.querySelector('#stock-search');
+const dateInput=document.querySelector('#report-date'),creditDialog=document.querySelector('#credit-dialog'),creditForm=document.querySelector('#credit-form');
+const catalog=Object.entries(menu).flatMap(([group,rows])=>rows.map(r=>group==='Pizza'?r[1]+' · '+r[0]:r[0]+' · '+group));
+const escapeText=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money=value=>'₹'+Number(value).toLocaleString('en-IN');
+let key=sessionStorage.getItem('mysa-staff')||'',state,latest=null,audio=null,view='orders',report,creditNumber,reportRequest=0,deleted=[];
+const captions={placed:'New order',awaiting_payment:'New order',assembling:'Preparing',ready:'Ready for pickup',complete:'Served',cancelled:'Cancelled'};
+const payments={paid:'Paid',credit:'On credit',unpaid:'Payment due',legacy:'Previous payment unrecorded'};
+async function call(data,reportDate){
+ const url=reportDate==='deleted'?'/api/staff/deleted':reportDate?'/api/staff/report?date='+encodeURIComponent(reportDate):'/api/staff';
+ const response=await fetch(url,{method:data?'POST':'GET',headers:{'X-Mysa-Staff-Key':key,'Content-Type':'application/json'},body:data?JSON.stringify(data):undefined});
+ const value=await response.json();
+ if(!response.ok)throw Error(value.error);
+ return value;
+}
+function stockList(){
+ const term=filter.value.trim().toLowerCase();
+ stock.innerHTML=catalog.map((name,id)=>name.toLowerCase().includes(term)?'<div class="cart-line"><span>'+escapeText(name)+'</span><button data-item="'+id+'">'+(state.config.sold.includes(id)?'Restore availability':'Mark sold out')+'</button></div>':'').join('');
+}
+function orderButton(order,action,label){
+ return '<button type="button" data-order="'+order.number+'" data-action="'+action+'">'+label+'</button>';
+}
+const orderTime=new Intl.DateTimeFormat('en-IN',{
+ timeZone:'Asia/Kolkata',day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit',hour12:true
+});
+function orderCard(order){
+ const total=order.subtotal+order.packaging;
+ const next={placed:'Accept & start preparing',awaiting_payment:'Accept & start preparing',assembling:order.mode==='takeaway'?'Mark ready':'Mark served',ready:'Mark collected'}[order.status];
+ const cancel=next&&(order.payment_state==='unpaid'||order.payment_state==='legacy'&&order.status==='awaiting_payment');
+ const settle=order.status==='complete'&&order.payment_state!=='paid';
+ const actions=order.deleted_at?orderButton(order,'restore','Restore order'):(next?orderButton(order,'advance',next):'')+(cancel?orderButton(order,'cancel','Cancel order'):'')+
+  (settle?orderButton(order,'paid','Record payment')+orderButton(order,'credit',order.credit_due?'Edit credit due date':'Save as credit'):'')+orderButton(order,'delete','Delete order');
+ const due=order.payment_state==='credit'?' · Due '+escapeText(order.credit_due):'';
+ return '<article class="staff-order"><h3>#'+order.number+' · '+escapeText(order.name)+(order.is_test?' · Test':'')+'</h3><p>'+order.mode+' · <b>'+captions[order.status]+'</b> · '+money(total)+'</p>'+
+  '<p>Placed '+orderTime.format(order.created_at)+' IST</p>'+
+  (order.status==='cancelled'?'':'<p>'+payments[order.payment_state]+due+'</p>')+
+  '<ul>'+JSON.parse(order.lines).map(l=>'<li>'+l.qty+' × '+escapeText(l.name)+(l.option?' · '+escapeText(l.option):'')+'</li>').join('')+'</ul>'+
+  (order.mobile?'<p>Mobile '+escapeText(order.mobile)+'</p>':'')+(order.note?'<p>Kitchen note · '+escapeText(order.note)+'</p>':'')+
+  (actions?'<div class="staff-actions">'+actions+'</div>':'')+'</article>';
+}
+function updateCards(element,orders,empty){
+ const html=orders.map(orderCard).join('')||'<p>'+empty+'</p>';
+ if(element.dataset.last!==html){element.innerHTML=html;element.dataset.last=html}
+}
+function reportTable(caption,heads,rows){
+ return '<div class="report-table"><table><caption>'+caption+'</caption><thead><tr>'+heads.map(h=>'<th scope="col">'+h+'</th>').join('')+'</tr></thead><tbody>'+
+  rows.map(r=>'<tr>'+r.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')+
+  (rows.length?'':'<tr><td colspan="'+heads.length+'">No records for this date.</td></tr>')+'</tbody></table></div>';
+}
+async function loadReport(){
+ const id=++reportRequest;
+ if(view==='deleted'){
+  try{
+   const data=await call(null,'deleted');
+   if(id!==reportRequest)return;
+   deleted=data.orders;
+   updateCards(document.querySelector('#deleted-list'),deleted,'No deleted orders.');
+  }catch(error){if(id===reportRequest)feedback.textContent=error.message}
+  return;
+ }
+ const date=view==='credit'?state.today:dateInput.value;
+ if(!date)return;
+ try{
+  const data=await call(null,date);
+  if(id!==reportRequest)return;
+  report=data;
+  document.querySelector('#credit-outstanding').textContent=money(data.credits.reduce((sum,o)=>sum+o.subtotal+o.packaging,0))+' outstanding across '+data.credits.length+' orders';
+  updateCards(document.querySelector('#credit-list'),data.credits,'No open credit orders.');
+  if(view!=='report')return;
+  const day=data.totals.at(-1);
+  document.querySelector('#daily-metrics').innerHTML=[['Money received',money(day.received)],['Served order value',money(day.sales)],['Orders served',data.served],['Orders cancelled',data.cancelled]].map(([label,v])=>'<div><span>'+label+'</span><strong>'+v+'</strong></div>').join('');
+  document.querySelector('#report-tables').innerHTML=
+   reportTable('Last seven days',['Date','Served order value','Money received'],data.totals.map(d=>[escapeText(d.date),money(d.sales),money(d.received)]))+
+   reportTable('Bestsellers for '+escapeText(data.date),['Dish','Units','Orders'],data.top.map(r=>[escapeText(r.name),r.units,r.orders]))+
+   reportTable('Payments recorded on '+escapeText(data.date),['Order','Guest','Received'],data.payments.map(r=>['#'+r.number,escapeText(r.name),money(r.total)]));
+  updateCards(document.querySelector('#history-list'),data.history,'No orders were placed on this date.');
+ }catch(error){if(id===reportRequest)feedback.textContent=error.message}
+}
+let refreshing=false;
+async function refresh(){
+ if(!key||refreshing)return;
+ refreshing=true;
+ try{
+  state=await call();feedback.textContent='';login.hidden=true;panel.hidden=false;
+  const highest=state.orders.reduce((n,o)=>Math.max(n,o.number),0);
+  if(highest>latest&&latest!==null&&audio){
+   const tone=audio.createOscillator(),volume=audio.createGain();volume.gain.value=.07;tone.frequency.value=650;tone.connect(volume);volume.connect(audio.destination);tone.start();tone.stop(audio.currentTime+.55);
+  }
+  latest=Math.max(latest||0,highest);
+  document.querySelector('#pause').textContent=state.config.paused?'Resume orders':'Pause orders';
+  document.querySelector('#mode').textContent=state.config.live?'Live orders · 11:30 a.m.–10 p.m. · Keep this screen open for new-order alerts.':'Test mode · sample orders only.';
+  dateInput.max=state.today;
+  if(!dateInput.value)dateInput.value=state.today;
+  updateCards(queue,state.orders,'New orders and unpaid served orders will appear here.');
+  const sold=JSON.stringify(state.config.sold);
+  if(stock.dataset.last!==sold){stock.dataset.last=sold;stockList()}
+ }catch(e){feedback.textContent=e.message;if(panel.hidden)sessionStorage.removeItem('mysa-staff')}
+ finally{refreshing=false}
+}
+login.onsubmit=async e=>{e.preventDefault();key=login.elements.key.value.trim();await refresh();if(!panel.hidden){sessionStorage.setItem('mysa-staff',key);login.reset()}};
+async function act(data){
+ await call(data);
+ await refresh();
+ if(view!=='orders')await loadReport();
+}
+async function run(data){try{await act(data)}catch(e){feedback.textContent=e.message}}
+panel.onclick=e=>{
+ const tab=e.target.closest('[data-view]');
+ if(tab){
+  view=tab.dataset.view;
+  panel.querySelectorAll('[data-view]').forEach(b=>{b.setAttribute('aria-pressed',String(b===tab));document.querySelector('#'+b.dataset.view+'-view').hidden=b!==tab});
+  if(view!=='orders')loadReport();
+  return;
+ }
+ const b=e.target.closest('[data-order]');
+ if(!b)return;
+ const number=Number(b.dataset.order);
+ const order=[...state.orders,...(report?.history||[]),...(report?.credits||[]),...deleted].find(o=>o.number===number);
+ if(!order)return;
+ const action=b.dataset.action;
+ if(action==='credit'){
+  creditNumber=number;
+  creditForm.elements.due.min=state.today;
+  const nextWeek=new Date(Date.parse(state.today+'T12:00:00Z')+7*86400000).toISOString().slice(0,10);
+  creditForm.elements.due.value=order.credit_due>=state.today?order.credit_due:nextWeek;
+  document.querySelector('#credit-order').textContent='#'+number+' · '+order.name+' · '+money(order.subtotal+order.packaging);
+  document.querySelector('#credit-error').textContent='';
+  creditDialog.showModal();
+ }else if(action==='delete'){
+  if(confirm('Delete order #'+number+'? It will be excluded from sales and credit totals.'))run({action,number});
+ }else if(action==='restore'){
+  run({action,number});
+ }else if(action==='advance'||confirm(action==='cancel'?'Cancel order #'+number+'?':'Record '+money(order.subtotal+order.packaging)+' received for order #'+number+'?')){
+  run({action,number,status:order.status});
+ }
+};
+creditForm.onsubmit=async e=>{
+ e.preventDefault();
+ const btn=creditForm.querySelector('[type=submit]');
+ btn.disabled=true;
+ try{await act({action:'credit',number:creditNumber,due:creditForm.elements.due.value});creditDialog.close()}
+ catch(err){document.querySelector('#credit-error').textContent=err.message}
+ finally{btn.disabled=false}
+};
+document.querySelector('#credit-close').onclick=()=>creditDialog.close();
+dateInput.onchange=loadReport;
+stock.onclick=e=>{const b=e.target.closest('[data-item]');if(b){const item=Number(b.dataset.item);run({action:'stock',item,sold:!state.config.sold.includes(item)})}};
+filter.oninput=stockList;
+document.querySelector('#pause').onclick=()=>run({action:'pause',paused:!state.config.paused});
+document.querySelector('#logout').onclick=()=>{sessionStorage.removeItem('mysa-staff');location.reload()};
+document.querySelector('#sound').onclick=async e=>{const Audio=window.AudioContext||window.webkitAudioContext;if(Audio){audio ||= new Audio();await audio.resume();e.target.textContent='Order sound on'}};
+refresh();setInterval(refresh,4000);
+setInterval(()=>{if(state&&view!=='orders')loadReport()},15000);
