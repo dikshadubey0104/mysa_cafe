@@ -1,0 +1,9 @@
+{
+  "name": "mysa-cafe",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": "22.x" },
+  "scripts": { "dev": "npx vercel dev", "import": "node scripts/import-orders.mjs", "push:keys": "node scripts/push-keys.mjs" },
+  "dependencies": { "@vercel/functions": "^3.0.0", "pg": "^8.16.3" }
+}
