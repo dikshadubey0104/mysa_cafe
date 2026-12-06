@@ -1,4 +1,4 @@
-import { timingSafeEqual } from 'node:crypto';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 const menu=JSON.parse(readFileSync(new URL('../public/data.js',import.meta.url),'utf8').trim().replace(/^const menu=/,'').replace(/;$/,''));
 const catalog=Object.entries(menu).flatMap(([category,rows])=>rows.map(row=>{
@@ -31,7 +31,7 @@ async function authenticated(request,env){
  return timingSafeEqual(a,b);
 }
 async function options(db,env){
- const [{results:sold},{results:settings}]=await db.batch([db.prepare('SELECT item FROM sold_out'),db.prepare('SELECT key,value FROM settings')]);
+ const [{results:sold},{results:settings}]=await db.batch([db.prepare('SELECT item FROM sold_out'),db.prepare("SELECT key,value FROM settings WHERE key='paused'")]);
  const config=Object.fromEntries(settings.map(x=>[x.key,x.value]));
  const live=env.ORDER_MODE==='live';
  return {sold:sold.map(x=>x.item),paused:config.paused==='1',open:withinHours(),live,pushKey:env.PUSH_PRIVATE&&env.PUSH_SUBJECT?env.PUSH_PUBLIC||null:null,packaging:env.PACKAGING_RULE||'order-plus-pizza'};
@@ -53,13 +53,26 @@ function pushEndpoint(value){
 async function sendReady(env,db,token){
  if(!env.PUSH_PRIVATE||!env.PUSH_PUBLIC||!env.PUSH_SUBJECT)return;
  const {results}=await db.prepare('SELECT endpoint FROM ready_push WHERE order_token=? LIMIT 8').bind(token).all();
- const key=await crypto.subtle.importKey('jwk',JSON.parse(env.PUSH_PRIVATE),{name:'ECDSA',namedCurve:'P-256'},false,['sign']);
  await Promise.allSettled(results.map(async ({endpoint})=>{
-  const claim=encodeJson({typ:'JWT',alg:'ES256'})+'.'+encodeJson({aud:new URL(endpoint).origin,exp:Math.floor(Date.now()/1000)+3600,sub:env.PUSH_SUBJECT});
-  const signature=encode64(new Uint8Array(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},key,new TextEncoder().encode(claim))));
-  const result=await fetch(endpoint,{method:'POST',headers:{Authorization:'vapid t='+claim+'.'+signature+', k='+env.PUSH_PUBLIC,TTL:'120',Urgency:'high'},redirect:'error'});
+  const result=await sendPush(endpoint,env.PUSH_PRIVATE,env.PUSH_PUBLIC,env.PUSH_SUBJECT);
   if(result.ok||result.status===404||result.status===410)await db.prepare('DELETE FROM ready_push WHERE order_token=? AND endpoint=?').bind(token,endpoint).run();
  }));
+}
+async function sendPush(endpoint,privateKey,publicKey,subject){
+ const key=await crypto.subtle.importKey('jwk',JSON.parse(privateKey),{name:'ECDSA',namedCurve:'P-256'},false,['sign']);
+ const claim=encodeJson({typ:'JWT',alg:'ES256'})+'.'+encodeJson({aud:new URL(endpoint).origin,exp:Math.floor(Date.now()/1000)+3600,sub:subject});
+ const signature=encode64(new Uint8Array(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},key,new TextEncoder().encode(claim))));
+ return fetch(endpoint,{method:'POST',headers:{Authorization:'vapid t='+claim+'.'+signature+', k='+publicKey,TTL:'120',Urgency:'high'},redirect:'error',signal:AbortSignal.timeout(7000)});
+}
+const staffPushKey=env=>env.STAFF_PUSH_PRIVATE&&env.STAFF_PUSH_PUBLIC||null;
+async function deliverStaffPush(db,env,key,endpoint){
+ const result=await sendPush(endpoint,env.STAFF_PUSH_PRIVATE,env.STAFF_PUSH_PUBLIC,'https://mysacafe.vercel.app');
+ if(result.status===404||result.status===410)await db.prepare('DELETE FROM settings WHERE key=? AND value=?').bind(key,endpoint).run();
+ return result.ok;
+}
+async function notifyStaff(db,env){
+ const {results}=await db.prepare("SELECT key,value FROM settings WHERE key LIKE 'staff-push:%'").all();
+ await Promise.allSettled(results.map(({key,value})=>deliverStaffPush(db,env,key,value)));
 }
 async function staffReport(db,date){
  const start=dateStart(date);
@@ -133,6 +146,27 @@ async function api(request,env,path,ctx){
  }
  if(path.startsWith('/api/staff')){
   if(!await authenticated(request,env))return fail('Enter the staff access key.',401);
+  if(path==='/api/staff/push'&&request.method==='POST'){
+   if(!staffPushKey(env))return fail('Background alerts are unavailable.',503);
+   const {action,endpoint}=await request.json();
+   if(typeof endpoint!=='string'||!pushEndpoint(endpoint))return fail('This device could not register for alerts.');
+   const key='staff-push:'+createHash('sha256').update(endpoint).digest('hex');
+   if(action==='disable'){
+    await db.prepare('DELETE FROM settings WHERE key=?').bind(key).run();
+    return json({ok:true});
+   }
+   if(action==='enable'){
+    await db.prepare('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').bind(key,endpoint).run();
+    return json({ok:true});
+   }
+   if(action==='test'){
+    const row=await db.prepare('SELECT value FROM settings WHERE key=?').bind(key).first();
+    if(!row)return fail('Enable background alerts on this phone first.');
+    if(!await deliverStaffPush(db,env,key,row.value))return fail('Test alert could not be sent. Turn alerts off and enable them again.',502);
+    return json({ok:true});
+   }
+   return fail('Choose an alert action.');
+  }
   if(path==='/api/staff/report'&&request.method==='GET')return staffReport(db,new URL(request.url).searchParams.get('date')||indiaDate());
   if(path==='/api/staff/deleted'&&request.method==='GET'){
    const {results}=await db.prepare('SELECT '+staffFields+' FROM orders WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC,number DESC LIMIT 100').all();
@@ -141,7 +175,7 @@ async function api(request,env,path,ctx){
   if(path!=='/api/staff')return fail('Page not found.',404);
   if(request.method==='GET'){
    const {results}=await db.prepare("SELECT "+staffFields+" FROM orders WHERE deleted_at IS NULL AND (status NOT IN ('cancelled','complete') OR (status='complete' AND payment_state='unpaid')) ORDER BY number DESC").all();
-   return json({orders:results,config:await options(db,env),today:indiaDate()});
+   return json({orders:results,config:await options(db,env),staffPushKey:staffPushKey(env),today:indiaDate()});
   }
   if(request.method!=='POST')return fail('Unsupported method.',405);
   const body=await request.json();
@@ -197,6 +231,7 @@ async function api(request,env,path,ctx){
  .bind(token,name,mobile,note,mode,payment,JSON.stringify(lines),subtotal,packaging,Date.now(),isTest?1:0,...lines.map(l=>l.id)).first();
  const saved=row||await db.prepare('SELECT * FROM orders WHERE token=?').bind(token).first();
  if(saved?.deleted_at)return fail('This order was removed.',410);
+ if(row&&!isTest&&staffPushKey(env))ctx.waitUntil(notifyStaff(db,env).catch(error=>console.error('Staff alerts:',error.code||error.name)));
  return saved?json(receipt(saved)):fail('An item just sold out. Please review your basket.',409);
 }
 export default {async fetch(request,env,ctx){

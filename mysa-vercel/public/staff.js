@@ -7,8 +7,8 @@ const money=value=>'₹'+Number(value).toLocaleString('en-IN');
 let key=sessionStorage.getItem('mysa-staff')||'',state,latest=null,audio=null,view='orders',report,creditNumber,reportRequest=0,deleted=[];
 const captions={placed:'New order',awaiting_payment:'New order',assembling:'Preparing',ready:'Ready for pickup',complete:'Served',cancelled:'Cancelled'};
 const payments={paid:'Paid',credit:'On credit',unpaid:'Payment due',legacy:'Previous payment unrecorded'};
-async function call(data,reportDate){
- const url=reportDate==='deleted'?'/api/staff/deleted':reportDate?'/api/staff/report?date='+encodeURIComponent(reportDate):'/api/staff';
+async function call(data,reportDate,endpoint){
+ const url=endpoint || (reportDate==='deleted'?'/api/staff/deleted':reportDate?'/api/staff/report?date='+encodeURIComponent(reportDate):'/api/staff');
  const response=await fetch(url,{method:data?'POST':'GET',headers:{'X-Mysa-Staff-Key':key,'Content-Type':'application/json'},body:data?JSON.stringify(data):undefined});
  const value=await response.json();
  if(!response.ok)throw Error(value.error);
@@ -89,7 +89,7 @@ async function refresh(){
   }
   latest=Math.max(latest||0,highest);
   document.querySelector('#pause').textContent=state.config.paused?'Resume orders':'Pause orders';
-  document.querySelector('#mode').textContent=state.config.live?'Live orders · 11:30 a.m.–10 p.m. · Keep this screen open for new-order alerts.':'Test mode · sample orders only.';
+  document.querySelector('#mode').textContent=state.config.live?'Live orders · 11:30 a.m.–10 p.m.':'Test mode · sample orders only.';
   dateInput.max=state.today;
   if(!dateInput.value)dateInput.value=state.today;
   updateCards(queue,state.orders,'New orders and unpaid served orders will appear here.');
@@ -152,3 +152,39 @@ document.querySelector('#logout').onclick=()=>{sessionStorage.removeItem('mysa-s
 document.querySelector('#sound').onclick=async e=>{const Audio=window.AudioContext||window.webkitAudioContext;if(Audio){audio ||= new Audio();await audio.resume();e.target.textContent='Order sound on'}};
 refresh();setInterval(refresh,4000);
 setInterval(()=>{if(state&&view!=='orders')loadReport()},15000);
+
+const pushStatus=document.querySelector('#staff-push-status');
+const pushButtons=document.querySelectorAll('[id^="staff-push-"]:is(button)');
+for(const button of pushButtons)button.onclick=async()=>{
+ const action=button.id.slice('staff-push-'.length);
+ let subscription;
+ for(const control of pushButtons)control.disabled=true;
+ try{
+  if(!state?.staffPushKey)throw Error('Background alerts are unavailable on this deployment.');
+  if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window))throw Error('Open this dashboard in Chrome on Android to enable alerts.');
+  if(action==='enable'&&await Notification.requestPermission()!=='granted')throw Error('Allow site and Chrome notifications in your phone settings, then try again.');
+  const registration=await navigator.serviceWorker.register('/staff-sw.js',{scope:'/staff'});
+  if(!registration.active){
+   const worker=registration.installing||registration.waiting;
+   if(worker)await new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>reject(Error('Refresh the dashboard and try again.')),10000);
+    const activated=()=>{
+     if(worker.state==='activated'){clearTimeout(timer);resolve()}
+     if(worker.state==='redundant'){clearTimeout(timer);reject(Error('Refresh the dashboard and try again.'))}
+    };
+    worker.addEventListener('statechange',activated);
+    activated();
+   });
+  }
+  subscription=await registration.pushManager.getSubscription();
+  if(action==='enable'&&!subscription){
+   const bytes=Uint8Array.from(atob(state.staffPushKey.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0));
+   subscription=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:bytes});
+  }
+  if(!subscription)throw Error('Enable background alerts on this phone first.');
+  await call({action,endpoint:subscription.endpoint},null,'/api/staff/push');
+  if(action==='disable')await subscription.unsubscribe();
+  pushStatus.textContent={enable:'Background alerts are on for this phone.',test:'Test alert sent. Check your notifications.',disable:'Background alerts are off for this phone.'}[action];
+ }catch(error){pushStatus.textContent=error.message}
+ finally{for(const control of pushButtons)control.disabled=false}
+};
