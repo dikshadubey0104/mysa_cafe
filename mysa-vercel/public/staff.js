@@ -49,6 +49,18 @@ function reportTable(caption,heads,rows){
   rows.map(r=>'<tr>'+r.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')+
   (rows.length?'':'<tr><td colspan="'+heads.length+'">No records for this date.</td></tr>')+'</tbody></table></div>';
 }
+function salesChart(totals){
+ const max=Math.max(1,...totals.flatMap(day=>[day.sales,day.received]));
+ const dateLabel=new Intl.DateTimeFormat('en-IN',{day:'numeric',month:'short',timeZone:'UTC'});
+ const rows=totals.map(day=>{
+  const date=dateLabel.format(new Date(day.date+'T00:00:00Z'));
+  const bars=[['received','Money received',day.received],['served','Served order value',day.sales]].map(([kind,label,value])=>
+   '<div class="sales-series"><meter class="'+kind+'" min="0" max="'+max+'" value="'+value+'" aria-label="'+label+' for '+date+'"></meter><span>'+money(value)+'</span></div>'
+  ).join('');
+  return '<div class="sales-day"><time datetime="'+day.date+'">'+date+'</time><div>'+bars+'</div></div>';
+ }).join('');
+ return '<section class="sales-chart" aria-label="Seven-day sales chart"><h3>Seven-day sales</h3><p class="sales-legend"><span>Money received</span><span>Served order value</span></p>'+rows+'</section>';
+}
 async function loadReport(){
  const id=++reportRequest;
  if(view==='deleted'){
@@ -72,7 +84,8 @@ async function loadReport(){
   const day=data.totals.at(-1);
   document.querySelector('#daily-metrics').innerHTML=[['Money received',money(day.received)],['Served order value',money(day.sales)],['Orders served',data.served],['Orders cancelled',data.cancelled]].map(([label,v])=>'<div><span>'+label+'</span><strong>'+v+'</strong></div>').join('');
   document.querySelector('#report-tables').innerHTML=
-   reportTable('Last seven days',['Date','Served order value','Money received'],data.totals.map(d=>[escapeText(d.date),money(d.sales),money(d.received)]))+
+   salesChart(data.totals)+'<details><summary>View daily figures as a table</summary>'+
+   reportTable('Last seven days',['Date','Served order value','Money received'],data.totals.map(d=>[escapeText(d.date),money(d.sales),money(d.received)]))+'</details>'+
    reportTable('Bestsellers for '+escapeText(data.date),['Dish','Units','Orders'],data.top.map(r=>[escapeText(r.name),r.units,r.orders]))+
    reportTable('Payments recorded on '+escapeText(data.date),['Order','Guest','Received'],data.payments.map(r=>['#'+r.number,escapeText(r.name),money(r.total)]));
   updateCards(document.querySelector('#history-list'),data.history,'No orders were placed on this date.');

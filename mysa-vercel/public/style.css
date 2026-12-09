@@ -46,3 +46,20 @@ header{padding-block:12px;border-color:var(--line)}.brand{font-family:Display,Ge
 .report-table th,.report-table td{padding:7px 9px;border-bottom:1px solid var(--line)}
 #credit-form input{display:block;width:100%;margin-top:8px}
 #credit-error{color:#9b2717}
+
+.sales-chart{background:#fffaf1;border:1px solid #e5d9c6;border-radius:1rem;padding:1rem;margin:1rem 0}
+.sales-chart h3{margin:0 0 .5rem}
+.sales-legend{display:flex;gap:.5rem 1.15rem;flex-wrap:wrap;font-size:.85rem;margin:0 0 .85rem}
+.sales-legend span::before{content:"";display:inline-block;width:.75rem;height:.75rem;border-radius:.18rem;margin-inline-end:.38rem;background:#3d6249}
+.sales-legend span+span::before{background:#ab5224}
+.sales-day{display:grid;grid-template-columns:4.5rem minmax(0,1fr);gap:.5rem;align-items:center;padding:.3rem 0}
+.sales-day time{font-size:.83rem;font-weight:700}
+.sales-series{display:grid;grid-template-columns:minmax(0,1fr) 6.5rem;gap:.4rem;align-items:center;font-size:.82rem}
+.sales-series span{text-align:right;font-variant-numeric:tabular-nums}
+.sales-series meter{width:100%;min-width:0;height:.85rem;accent-color:#3d6249}
+.sales-series meter.served{accent-color:#ab5224}
+.sales-series meter::-webkit-meter-bar{background:#eee5d6;border:0}
+.sales-series meter::-webkit-meter-optimum-value{background:#3d6249}
+.sales-series meter.served::-webkit-meter-optimum-value{background:#ab5224}
+.sales-series meter::-moz-meter-bar{background:#3d6249}
+.sales-series meter.served::-moz-meter-bar{background:#ab5224}
