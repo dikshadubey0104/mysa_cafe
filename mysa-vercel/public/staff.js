@@ -25,6 +25,7 @@ function orderButton(order,action,label){
 const orderTime=new Intl.DateTimeFormat('en-IN',{
  timeZone:'Asia/Kolkata',day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit',hour12:true
 });
+const orderReference=order=>'MYSA-'+order.number;
 const orderLabel=order=>'#'+(order.daily_number??order.number);
 function orderCard(order){
  const total=order.subtotal+order.packaging;
@@ -35,7 +36,7 @@ function orderCard(order){
   (settle?orderButton(order,'paid','Record payment')+orderButton(order,'credit',order.credit_due?'Edit credit due date':'Save as credit'):'')+orderButton(order,'delete','Delete order');
  const due=order.payment_state==='credit'?' · Due '+escapeText(order.credit_due):'';
  return '<article class="staff-order"><h3>'+orderLabel(order)+' · '+escapeText(order.name)+(order.is_test?' · Test':'')+'</h3><p>'+order.mode+' · <b>'+(order.status==='ready'&&order.mode==='dine-in'?'Ready to serve':captions[order.status])+'</b> · '+money(total)+'</p>'+
-  '<p>Placed '+orderTime.format(order.created_at)+' IST</p>'+
+  '<p>Order ID · '+orderReference(order)+'</p><p>Placed '+orderTime.format(order.created_at)+' IST</p>'+
   (order.status==='cancelled'?'':'<p>'+payments[order.payment_state]+due+'</p>')+
   '<ul>'+JSON.parse(order.lines).map(l=>'<li>'+l.qty+' × '+escapeText(l.name)+((l.category||(items[l.id]?.name===l.name||l.pizza?items[l.id]?.group:''))?' · '+escapeText(l.category||items[l.id]?.group):'')+(l.option?' · '+escapeText(l.option):'')+'</li>').join('')+'</ul>'+
   (order.mobile?'<p>Mobile '+escapeText(order.mobile)+'</p>':'')+(order.note?'<p>Kitchen note · '+escapeText(order.note)+'</p>':'')+
@@ -88,7 +89,7 @@ async function loadReport(){
    salesChart(data.totals)+'<details><summary>View daily figures as a table</summary>'+
    reportTable('Last seven days',['Date','Served order value','Money received'],data.totals.map(d=>[escapeText(d.date),money(d.sales),money(d.received)]))+'</details>'+
    reportTable('Bestsellers for '+escapeText(data.date),['Dish','Units','Orders'],data.top.map(r=>[escapeText(r.name),r.units,r.orders]))+
-   reportTable('Payments recorded on '+escapeText(data.date),['Order','Guest','Received'],data.payments.map(r=>[orderLabel(r),escapeText(r.name),money(r.total)]));
+   reportTable('Payments recorded on '+escapeText(data.date),['Order','Order ID','Guest','Received'],data.payments.map(r=>[orderLabel(r),orderReference(r),escapeText(r.name),money(r.total)]));
   updateCards(document.querySelector('#history-list'),data.history,'No orders were placed on this date.');
  }catch(error){if(id===reportRequest)feedback.textContent=error.message}
 }

@@ -126,6 +126,7 @@ checkout.onsubmit=async event=>{
 function displayTicket(order){
  tracker.hidden=false;
  document.querySelector('#ticket-number').textContent='#'+(order.daily_number??order.number);
+ document.querySelector('#ticket-reference').textContent='Order ID · MYSA-'+order.number;
  document.querySelector('#ticket-name').textContent=order.name;
  const note=document.querySelector('#ticket-note');
  note.hidden=!order.note;
