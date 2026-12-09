@@ -31,10 +31,8 @@ async function authenticated(request,env){
  return timingSafeEqual(a,b);
 }
 async function options(db,env){
- const [{results:sold},{results:settings}]=await db.batch([db.prepare('SELECT item FROM sold_out'),db.prepare("SELECT key,value FROM settings WHERE key='paused'")]);
- const config=Object.fromEntries(settings.map(x=>[x.key,x.value]));
- const live=env.ORDER_MODE==='live';
- return {sold:sold.map(x=>x.item),paused:config.paused==='1',open:withinHours(),live,pushKey:env.PUSH_PRIVATE&&env.PUSH_SUBJECT?env.PUSH_PUBLIC||null:null,packaging:env.PACKAGING_RULE||'order-plus-pizza'};
+ const row=await db.prepare("SELECT ARRAY(SELECT item FROM sold_out ORDER BY item) AS sold, (SELECT value FROM settings WHERE key='paused') AS paused").first();
+ return {sold:row.sold,paused:row.paused==='1',open:withinHours(),live:env.ORDER_MODE==='live',pushKey:env.PUSH_PRIVATE&&env.PUSH_SUBJECT?env.PUSH_PUBLIC||null:null,packaging:env.PACKAGING_RULE||'order-plus-pizza'};
 }
 function receipt(row){
  const {number,name,note,mode,payment,status,subtotal,packaging,is_test,payment_state}=row;
@@ -68,6 +66,7 @@ const staffPushKey=env=>env.STAFF_PUSH_PRIVATE&&env.STAFF_PUSH_PUBLIC||null;
 async function deliverStaffPush(db,env,key,endpoint){
  const result=await sendPush(endpoint,env.STAFF_PUSH_PRIVATE,env.STAFF_PUSH_PUBLIC,'https://mysacafe.vercel.app');
  if(result.status===404||result.status===410)await db.prepare('DELETE FROM settings WHERE key=? AND value=?').bind(key,endpoint).run();
+ if(!result.ok&&result.status!==404&&result.status!==410)console.warn('Staff push provider rejected alert:',result.status);
  return result.ok;
 }
 async function notifyStaff(db,env){
@@ -116,10 +115,10 @@ async function changeOrder(db,env,ctx,body){
  if(!row)return fail('Order not found.',404);
  let r;
  if(action==='advance'){
-  const next={awaiting_payment:'assembling',placed:'assembling',assembling:row.mode==='takeaway'?'ready':'complete',ready:'complete'}[row.status];
+  const next={awaiting_payment:'assembling',placed:'assembling',assembling:'ready',ready:'complete'}[row.status];
   if(!next||row.status!==body.status)return fail('This order changed. Refresh and review it.',409);
   r=await db.prepare('UPDATE orders SET status=? WHERE number=? AND deleted_at IS NULL AND status=?').bind(next,number,row.status).run();
-  if(r.meta.changes&&(next==='ready'||next==='complete'&&row.mode==='dine-in'))ctx.waitUntil(sendReady(env,db,row.token));
+  if(r.meta.changes&&next==='ready')ctx.waitUntil(sendReady(env,db,row.token));
  }else if(action==='cancel'){
   r=await db.prepare("UPDATE orders SET status='cancelled' WHERE number=? AND deleted_at IS NULL AND status=? AND status IN ('placed','awaiting_payment','assembling','ready') AND (payment_state='unpaid' OR (payment_state='legacy' AND status='awaiting_payment'))").bind(number,body.status).run();
  }else if(action==='credit'){
@@ -174,8 +173,11 @@ async function api(request,env,path,ctx){
   }
   if(path!=='/api/staff')return fail('Page not found.',404);
   if(request.method==='GET'){
-   const {results}=await db.prepare("SELECT "+staffFields+" FROM orders WHERE deleted_at IS NULL AND (status NOT IN ('cancelled','complete') OR (status='complete' AND payment_state='unpaid')) ORDER BY number DESC").all();
-   return json({orders:results,config:await options(db,env),staffPushKey:staffPushKey(env),today:indiaDate()});
+   const [orders,config]=await Promise.all([
+    db.prepare("SELECT "+staffFields+" FROM orders WHERE deleted_at IS NULL AND (status NOT IN ('cancelled','complete') OR (status='complete' AND payment_state='unpaid')) ORDER BY created_at DESC,number DESC").all(),
+    options(db,env)
+   ]);
+   return json({orders:orders.results,config,staffPushKey:staffPushKey(env),today:indiaDate()});
   }
   if(request.method!=='POST')return fail('Unsupported method.',405);
   const body=await request.json();
@@ -220,7 +222,7 @@ async function api(request,env,path,ctx){
  for(const {id,variant,qty} of items){
   if(!Number.isInteger(id)||!Number.isInteger(variant)||!catalog[id]?.prices[variant]||!Number.isInteger(qty)||qty<1||qty>20)return fail('Check item quantities and options.');
   if(config.sold.includes(id))return fail(catalog[id].name+' is sold out.',409);
-  lines.push({id,name:catalog[id].name,option:catalog[id].options[variant],qty,price:catalog[id].prices[variant],pizza:catalog[id].pizza});
+  lines.push({id,name:catalog[id].name,category:catalog[id].category,option:catalog[id].options[variant],qty,price:catalog[id].prices[variant],pizza:catalog[id].pizza});
  }
  const subtotal=lines.reduce((sum,line)=>sum+line.price*line.qty,0);
  const pizzas=lines.reduce((sum,line)=>sum+(line.pizza?line.qty:0),0);

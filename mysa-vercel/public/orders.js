@@ -12,7 +12,7 @@ const escapeText=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&
 async function api(url,data){
  const response=await fetch(url,data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{cache:'no-store'});
  const value=await response.json();
- if(!response.ok)throw Error(value.error||'Try again.');
+ if(!response.ok)throw Object.assign(Error(value.error||'Try again.'),{status:response.status});
  return value;
 }
 function orderAvailable(){
@@ -137,7 +137,7 @@ function displayTicket(order){
   awaiting_payment:'Order sent. Waiting for the café to accept it.',
   placed:'Order sent. Waiting for the café to accept it.',
   assembling:'Order accepted. The kitchen is preparing it.',
-  ready:'Order #'+order.number+' is ready for pickup.',
+  ready:order.mode==='takeaway'?'Order #'+order.number+' is ready for pickup.':'Order #'+order.number+' is ready to serve.',
   complete:'Enjoy your order. Feel free to order more.',
   cancelled:'The café cancelled this order.'
  };
@@ -148,7 +148,7 @@ function displayTicket(order){
  const reached=fulfilled?2:order.status==='assembling'?1:0;
  const progress=document.querySelector('#ticket-stages');
  progress.hidden=cancelled;
- progress.innerHTML=['Order sent','Accepted & preparing',order.mode==='takeaway'?'Ready to collect':'Enjoy'].map((label,i)=>'<li class="'+(i<=reached?'reached':'')+'">'+label+'</li>').join('');
+ progress.innerHTML=['Order sent','Accepted & preparing',order.mode==='takeaway'?'Ready to collect':'Ready to serve'].map((label,i)=>'<li class="'+(i<=reached?'reached':'')+'">'+label+'</li>').join('');
  const payment=document.querySelector('#ticket-payment');
  payment.hidden=cancelled||!fulfilled;
  payment.textContent=order.is_test?'Test order · no payment is due.':order.payment_state==='paid'?'Payment received. Thank you.':order.payment_state==='credit'?'Payment on credit.':unpaid?(order.mode==='takeaway'?'Pay at the counter when you collect.':'Pay at the counter when you’re finished.'):'Speak with staff about payment if needed.';
@@ -184,10 +184,20 @@ document.querySelector('#ready-alert').onclick=async event=>{
 };
 document.querySelectorAll('[data-close]').forEach(btn=>btn.onclick=()=>btn.closest('dialog').close());
 try{ticket=params.get('ticket')||localStorage.getItem('mysa-order')}catch{}
+let pollingTicket;
 async function pollTicket(){
- if(!ticket)return;
- try{displayTicket(await api('/api/orders/'+ticket))}catch{}
+ const current=ticket;
+ if(!current||document.hidden||pollingTicket===current)return;
+ pollingTicket=current;
+ try{
+  const order=await api('/api/orders/'+current);
+  if(current===ticket)displayTicket(order);
+ }catch(error){
+  if(current===ticket)document.querySelector('#ticket-message').textContent=error.status===404?'This order link is unavailable. Check with staff if you already placed the order.':'Reconnecting to live order updates…';
+ }finally{if(pollingTicket===current)pollingTicket=null}
 }
+document.addEventListener('visibilitychange',pollTicket);
+window.addEventListener('online',pollTicket);
 render();refreshMenu();pollTicket();
 setInterval(refreshMenu,12000);
-setInterval(pollTicket,4000);
+setInterval(pollTicket,2500);

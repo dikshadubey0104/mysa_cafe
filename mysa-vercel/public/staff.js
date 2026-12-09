@@ -1,10 +1,11 @@
 const login=document.querySelector('#login'),panel=document.querySelector('#staff-panel'),queue=document.querySelector('#queue');
 const feedback=document.querySelector('#staff-error'),stock=document.querySelector('#stock'),filter=document.querySelector('#stock-search');
 const dateInput=document.querySelector('#report-date'),creditDialog=document.querySelector('#credit-dialog'),creditForm=document.querySelector('#credit-form');
-const catalog=Object.entries(menu).flatMap(([group,rows])=>rows.map(r=>group==='Pizza'?r[1]+' · '+r[0]:r[0]+' · '+group));
+const items=Object.entries(menu).flatMap(([group,rows])=>rows.map(r=>({group,name:group==='Pizza'?r[1]:r[0],label:group==='Pizza'?r[1]+' · '+r[0]:r[0]+' · '+group})));
+const catalog=items.map(item=>item.label);
 const escapeText=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=value=>'₹'+Number(value).toLocaleString('en-IN');
-let key=sessionStorage.getItem('mysa-staff')||'',state,latest=null,audio=null,view='orders',report,creditNumber,reportRequest=0,deleted=[];
+let key=sessionStorage.getItem('mysa-staff')||'',state,seenOrders=null,audio=null,view='orders',report,creditNumber,reportRequest=0,deleted=[];
 const captions={placed:'New order',awaiting_payment:'New order',assembling:'Preparing',ready:'Ready for pickup',complete:'Served',cancelled:'Cancelled'};
 const payments={paid:'Paid',credit:'On credit',unpaid:'Payment due',legacy:'Previous payment unrecorded'};
 async function call(data,reportDate,endpoint){
@@ -26,16 +27,16 @@ const orderTime=new Intl.DateTimeFormat('en-IN',{
 });
 function orderCard(order){
  const total=order.subtotal+order.packaging;
- const next={placed:'Accept & start preparing',awaiting_payment:'Accept & start preparing',assembling:order.mode==='takeaway'?'Mark ready':'Mark served',ready:'Mark collected'}[order.status];
+ const next={placed:'Accept & start preparing',awaiting_payment:'Accept & start preparing',assembling:'Mark ready',ready:order.mode==='takeaway'?'Mark collected':'Mark served'}[order.status];
  const cancel=next&&(order.payment_state==='unpaid'||order.payment_state==='legacy'&&order.status==='awaiting_payment');
  const settle=order.status==='complete'&&order.payment_state!=='paid';
  const actions=order.deleted_at?orderButton(order,'restore','Restore order'):(next?orderButton(order,'advance',next):'')+(cancel?orderButton(order,'cancel','Cancel order'):'')+
   (settle?orderButton(order,'paid','Record payment')+orderButton(order,'credit',order.credit_due?'Edit credit due date':'Save as credit'):'')+orderButton(order,'delete','Delete order');
  const due=order.payment_state==='credit'?' · Due '+escapeText(order.credit_due):'';
- return '<article class="staff-order"><h3>#'+order.number+' · '+escapeText(order.name)+(order.is_test?' · Test':'')+'</h3><p>'+order.mode+' · <b>'+captions[order.status]+'</b> · '+money(total)+'</p>'+
+ return '<article class="staff-order"><h3>#'+order.number+' · '+escapeText(order.name)+(order.is_test?' · Test':'')+'</h3><p>'+order.mode+' · <b>'+(order.status==='ready'&&order.mode==='dine-in'?'Ready to serve':captions[order.status])+'</b> · '+money(total)+'</p>'+
   '<p>Placed '+orderTime.format(order.created_at)+' IST</p>'+
   (order.status==='cancelled'?'':'<p>'+payments[order.payment_state]+due+'</p>')+
-  '<ul>'+JSON.parse(order.lines).map(l=>'<li>'+l.qty+' × '+escapeText(l.name)+(l.option?' · '+escapeText(l.option):'')+'</li>').join('')+'</ul>'+
+  '<ul>'+JSON.parse(order.lines).map(l=>'<li>'+l.qty+' × '+escapeText(l.name)+((l.category||(items[l.id]?.name===l.name||l.pizza?items[l.id]?.group:''))?' · '+escapeText(l.category||items[l.id]?.group):'')+(l.option?' · '+escapeText(l.option):'')+'</li>').join('')+'</ul>'+
   (order.mobile?'<p>Mobile '+escapeText(order.mobile)+'</p>':'')+(order.note?'<p>Kitchen note · '+escapeText(order.note)+'</p>':'')+
   (actions?'<div class="staff-actions">'+actions+'</div>':'')+'</article>';
 }
@@ -77,31 +78,39 @@ async function loadReport(){
   updateCards(document.querySelector('#history-list'),data.history,'No orders were placed on this date.');
  }catch(error){if(id===reportRequest)feedback.textContent=error.message}
 }
-let refreshing=false;
-async function refresh(){
- if(!key||refreshing)return;
- refreshing=true;
+let refreshing=null, mutating=false;
+function refresh(){
+ if(!key)return;
+ return refreshing ||= fetchQueue().finally(()=>{refreshing=null});
+}
+async function fetchQueue(){
  try{
+  const previousDay=state?.today;
   state=await call();feedback.textContent='';login.hidden=true;panel.hidden=false;
-  const highest=state.orders.reduce((n,o)=>Math.max(n,o.number),0);
-  if(highest>latest&&latest!==null&&audio){
-   const tone=audio.createOscillator(),volume=audio.createGain();volume.gain.value=.07;tone.frequency.value=650;tone.connect(volume);volume.connect(audio.destination);tone.start();tone.stop(audio.currentTime+.55);
-  }
-  latest=Math.max(latest||0,highest);
+  const newOrders=state.orders.filter(o=>['placed','awaiting_payment'].includes(o.status));
+  if(seenOrders&&newOrders.some(o=>!seenOrders.has(o.number)))playOrderSound();
+  seenOrders ??= new Set();
+  newOrders.forEach(o=>seenOrders.add(o.number));
   document.querySelector('#pause').textContent=state.config.paused?'Resume orders':'Pause orders';
-  document.querySelector('#mode').textContent=state.config.live?'Live orders · 11:30 a.m.–10 p.m.':'Test mode · sample orders only.';
+  document.querySelector('#mode').textContent=state.config.live?'Live orders · 11:30 a.m.–10 p.m. IST':'Test mode · sample orders only.';
   dateInput.max=state.today;
-  if(!dateInput.value)dateInput.value=state.today;
+  if(!dateInput.value||dateInput.value===previousDay)dateInput.value=state.today;
   updateCards(queue,state.orders,'New orders and unpaid served orders will appear here.');
   const sold=JSON.stringify(state.config.sold);
   if(stock.dataset.last!==sold){stock.dataset.last=sold;stockList()}
  }catch(e){feedback.textContent=e.message;if(panel.hidden)sessionStorage.removeItem('mysa-staff')}
- finally{refreshing=false}
 }
 login.onsubmit=async e=>{e.preventDefault();key=login.elements.key.value.trim();await refresh();if(!panel.hidden){sessionStorage.setItem('mysa-staff',key);login.reset()}};
 async function act(data){
- await call(data);
- await refresh();
+ if(mutating)return;
+ mutating=true;
+ try{
+  await refreshing;
+  await call(data);
+ }finally{
+  await refresh();
+  mutating=false;
+ }
  if(view!=='orders')await loadReport();
 }
 async function run(data){try{await act(data)}catch(e){feedback.textContent=e.message}}
@@ -149,9 +158,29 @@ stock.onclick=e=>{const b=e.target.closest('[data-item]');if(b){const item=Numbe
 filter.oninput=stockList;
 document.querySelector('#pause').onclick=()=>run({action:'pause',paused:!state.config.paused});
 document.querySelector('#logout').onclick=()=>{sessionStorage.removeItem('mysa-staff');location.reload()};
-document.querySelector('#sound').onclick=async e=>{const Audio=window.AudioContext||window.webkitAudioContext;if(Audio){audio ||= new Audio();await audio.resume();e.target.textContent='Order sound on'}};
-refresh();setInterval(refresh,4000);
-setInterval(()=>{if(state&&view!=='orders')loadReport()},15000);
+function playOrderSound(){
+ if(audio?.state!=='running')return;
+ const tone=audio.createOscillator(),volume=audio.createGain();
+ volume.gain.value=.11;tone.frequency.value=650;
+ tone.connect(volume);volume.connect(audio.destination);tone.start();tone.stop(audio.currentTime+.55);
+}
+document.querySelector('#sound').onclick=async e=>{
+ try{
+  const Audio=window.AudioContext||window.webkitAudioContext;
+  audio ||= new Audio();
+  await audio.resume();
+  playOrderSound();
+  e.target.textContent='Dashboard sound on';
+ }catch{feedback.textContent='Enable background alerts for phone notifications.'}
+};
+function refreshVisible(){
+ if(!document.hidden&&!mutating)refresh();
+}
+refreshVisible();
+document.addEventListener('visibilitychange',refreshVisible);
+window.addEventListener('online',refreshVisible);
+setInterval(refreshVisible,3000);
+setInterval(()=>{if(state&&!document.hidden&&!mutating&&view!=='orders')loadReport()},15000);
 
 const pushStatus=document.querySelector('#staff-push-status');
 const pushButtons=document.querySelectorAll('[id^="staff-push-"]:is(button)');
