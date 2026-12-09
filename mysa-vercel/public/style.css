@@ -63,3 +63,20 @@ header{padding-block:12px;border-color:var(--line)}.brand{font-family:Display,Ge
 .sales-series meter.served::-webkit-meter-optimum-value{background:#ab5224}
 .sales-series meter::-moz-meter-bar{background:#3d6249}
 .sales-series meter.served::-moz-meter-bar{background:#ab5224}
+
+.staff-order .order-meta{margin:.2rem 0 .7rem}
+.staff-order-new{outline:2px solid #ae4f1f;outline-offset:-2px}
+.order-state{border-radius:.5rem;padding:.55rem .75rem;font-size:1.05rem;font-weight:800;color:#fff;text-align:center}
+.order-state.state-0{background:#9c401a}
+.order-state.state-1{background:#ffe1a0;color:#432b00}
+.order-state.state-2{background:#245467}
+.order-state.state-3{background:#286147}
+.order-state.state-closed{background:#565354}
+.staff-order .order-progress{list-style:none;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.25rem;padding:0;margin:.65rem 0 .85rem}
+.order-progress li{min-width:0;text-align:center;border-radius:.4rem;background:#f0ece5;color:#514b43;padding:.3rem .1rem;font-size:.72rem;font-weight:650;overflow-wrap:anywhere}
+.order-progress li span{display:block;font-size:.85rem;font-weight:800}
+.order-progress li.done{background:#e3f0e7;color:#24533b}
+.order-progress li.current{background:#393b24;color:#fff}
+.staff-order .staff-actions button{min-height:44px}
+.staff-order .staff-actions .order-action-advance{background:#315b43;color:#fff;border-color:#315b43;font-weight:800;flex-basis:100%}
+.staff-order .staff-actions .order-action-delete,.staff-order .staff-actions .order-action-cancel{color:#8c342c;border-color:#b68d83;background:#fff7f3}

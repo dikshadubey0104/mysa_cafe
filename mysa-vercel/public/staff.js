@@ -6,7 +6,19 @@ const catalog=items.map(item=>item.label);
 const escapeText=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=value=>'₹'+Number(value).toLocaleString('en-IN');
 let key=sessionStorage.getItem('mysa-staff')||'',state,seenOrders=null,audio=null,view='orders',report,creditNumber,reportRequest=0,deleted=[];
-const captions={placed:'New order',awaiting_payment:'New order',assembling:'Preparing',ready:'Ready for pickup',complete:'Served',cancelled:'Cancelled'};
+const stageByStatus={placed:0,awaiting_payment:0,assembling:1,ready:2,complete:3};
+function orderProgress(order){
+ const takeaway=order.mode==='takeaway';
+ const stage=stageByStatus[order.status];
+ if(order.deleted_at)return '<div class="order-state state-closed">Deleted</div>';
+ if(order.status==='cancelled')return '<div class="order-state state-closed">Cancelled</div>';
+ const labels=['New order','Accepted · Preparing',takeaway?'Ready for pickup':'Ready to serve',takeaway?'Collected':'Served'];
+ const steps=['New','Preparing','Ready',takeaway?'Collected':'Served'];
+ return '<div class="order-state state-'+stage+'">'+labels[stage]+'</div>'+
+  '<ol class="order-progress" aria-label="Order progress">'+steps.map((label,index)=>
+   '<li class="'+(index<stage?'done':index===stage?'current':'pending')+'"'+(index===stage?' aria-current="step"':'')+
+   '><span aria-hidden="true">'+(index<stage?'✓':index+1)+'</span>'+label+'</li>').join('')+'</ol>';
+}
 const payments={paid:'Paid',credit:'On credit',unpaid:'Payment due',legacy:'Previous payment unrecorded'};
 async function call(data,reportDate,endpoint){
  const url=endpoint || (reportDate==='deleted'?'/api/staff/deleted':reportDate?'/api/staff/report?date='+encodeURIComponent(reportDate):'/api/staff');
@@ -20,7 +32,7 @@ function stockList(){
  stock.innerHTML=catalog.map((name,id)=>name.toLowerCase().includes(term)?'<div class="cart-line"><span>'+escapeText(name)+'</span><button data-item="'+id+'">'+(state.config.sold.includes(id)?'Restore availability':'Mark sold out')+'</button></div>':'').join('');
 }
 function orderButton(order,action,label){
- return '<button type="button" data-order="'+order.number+'" data-action="'+action+'">'+label+'</button>';
+ return '<button type="button" class="order-action-'+action+'" data-order="'+order.number+'" data-action="'+action+'">'+label+'</button>';
 }
 const orderTime=new Intl.DateTimeFormat('en-IN',{
  timeZone:'Asia/Kolkata',day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit',hour12:true
@@ -35,7 +47,10 @@ function orderCard(order){
  const actions=order.deleted_at?orderButton(order,'restore','Restore order'):(next?orderButton(order,'advance',next):'')+(cancel?orderButton(order,'cancel','Cancel order'):'')+
   (settle?orderButton(order,'paid','Record payment')+orderButton(order,'credit',order.credit_due?'Edit credit due date':'Save as credit'):'')+orderButton(order,'delete','Delete order');
  const due=order.payment_state==='credit'?' · Due '+escapeText(order.credit_due):'';
- return '<article class="staff-order"><h3>'+orderLabel(order)+' · '+escapeText(order.name)+(order.is_test?' · Test':'')+'</h3><p>'+order.mode+' · <b>'+(order.status==='ready'&&order.mode==='dine-in'?'Ready to serve':captions[order.status])+'</b> · '+money(total)+'</p>'+
+ const isNew=!order.deleted_at&&stageByStatus[order.status]===0;
+ return '<article class="staff-order'+(isNew?' staff-order-new':'')+'"><h3>'+escapeText(order.name)+(order.is_test?' · Test':'')+'</h3>'+
+  '<p class="order-meta"><strong>Order '+orderLabel(order)+'</strong> · '+(order.mode==='takeaway'?'Takeaway':'Dine-in')+' · '+money(total)+'</p>'+
+  orderProgress(order)+
   '<p>Order ID · '+orderReference(order)+'</p><p>Placed '+orderTime.format(order.created_at)+' IST</p>'+
   (order.status==='cancelled'?'':'<p>'+payments[order.payment_state]+due+'</p>')+
   '<ul>'+JSON.parse(order.lines).map(l=>'<li>'+l.qty+' × '+escapeText(l.name)+((l.category||(items[l.id]?.name===l.name||l.pizza?items[l.id]?.group:''))?' · '+escapeText(l.category||items[l.id]?.group):'')+(l.option?' · '+escapeText(l.option):'')+'</li>').join('')+'</ul>'+
@@ -102,7 +117,7 @@ async function fetchQueue(){
  try{
   const previousDay=state?.today;
   state=await call();feedback.textContent='';login.hidden=true;panel.hidden=false;
-  const newOrders=state.orders.filter(o=>['placed','awaiting_payment'].includes(o.status));
+  const newOrders=state.orders.filter(o=>stageByStatus[o.status]===0);
   if(seenOrders&&newOrders.some(o=>!seenOrders.has(o.number)))playOrderSound();
   seenOrders ??= new Set();
   newOrders.forEach(o=>seenOrders.add(o.number));
@@ -110,7 +125,8 @@ async function fetchQueue(){
   document.querySelector('#mode').textContent=state.config.live?'Live orders · 11:30 a.m.–10 p.m. IST':'Test mode · sample orders only.';
   dateInput.max=state.today;
   if(!dateInput.value||dateInput.value===previousDay)dateInput.value=state.today;
-  updateCards(queue,state.orders,'New orders and unpaid served orders will appear here.');
+  const queueOrders=[...newOrders,...state.orders.filter(o=>stageByStatus[o.status]!==0)];
+  updateCards(queue,queueOrders,'New orders and unpaid served orders will appear here.');
   const sold=JSON.stringify(state.config.sold);
   if(stock.dataset.last!==sold){stock.dataset.last=sold;stockList()}
  }catch(e){feedback.textContent=e.message;if(panel.hidden)sessionStorage.removeItem('mysa-staff')}
