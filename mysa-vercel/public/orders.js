@@ -125,7 +125,7 @@ checkout.onsubmit=async event=>{
 };
 function displayTicket(order){
  tracker.hidden=false;
- document.querySelector('#ticket-number').textContent='#'+order.number;
+ document.querySelector('#ticket-number').textContent='#'+(order.daily_number??order.number);
  document.querySelector('#ticket-name').textContent=order.name;
  const note=document.querySelector('#ticket-note');
  note.hidden=!order.note;
@@ -137,7 +137,7 @@ function displayTicket(order){
   awaiting_payment:'Order sent. Waiting for the café to accept it.',
   placed:'Order sent. Waiting for the café to accept it.',
   assembling:'Order accepted. The kitchen is preparing it.',
-  ready:order.mode==='takeaway'?'Order #'+order.number+' is ready for pickup.':'Order #'+order.number+' is ready to serve.',
+  ready:order.mode==='takeaway'?'Order #'+(order.daily_number??order.number)+' is ready for pickup.':'Order #'+(order.daily_number??order.number)+' is ready to serve.',
   complete:'Enjoy your order. Feel free to order more.',
   cancelled:'The café cancelled this order.'
  };
@@ -154,7 +154,7 @@ function displayTicket(order){
  payment.textContent=order.is_test?'Test order · no payment is due.':order.payment_state==='paid'?'Payment received. Thank you.':order.payment_state==='credit'?'Payment on credit.':unpaid?(order.mode==='takeaway'?'Pay at the counter when you collect.':'Pay at the counter when you’re finished.'):'Speak with staff about payment if needed.';
  document.querySelector('#ready-alert').hidden=cancelled||fulfilled;
  document.querySelector('#alert-status').hidden=cancelled||fulfilled;
- if(wantSound&&fulfilled&&!readyAlerted){readyAlerted=true;playChime(sound);document.title='Order #'+order.number+' is ready · Mysa Café'}
+ if(wantSound&&fulfilled&&!readyAlerted){readyAlerted=true;playChime(sound);document.title='Order #'+(order.daily_number??order.number)+' is ready · Mysa Café'}
 }
 function playChime(ctx){
  if(!ctx)return;

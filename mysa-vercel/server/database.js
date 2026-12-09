@@ -36,6 +36,21 @@ export function createDatabase(executor) {
   }
   return {
     prepare,
+    async serializeOrder(write) {
+      const client = await executor.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query('SELECT pg_advisory_xact_lock(718214, 1)');
+        const result = await write(createDatabase(client));
+        await client.query('COMMIT');
+        return result;
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      } finally {
+        client.release();
+      }
+    },
     async batch(statements) {
       const client = await executor.connect();
       try {

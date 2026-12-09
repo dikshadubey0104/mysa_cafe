@@ -17,7 +17,12 @@ function dateStart(value){
  const start=Date.parse(value+'T00:00:00+05:30');
  return Number.isFinite(start)&&indiaDate(start)===value?start:NaN;
 }
-const staffFields='number,name,mobile,note,mode,payment,lines,subtotal,packaging,status,created_at,is_test,payment_state,paid_at,credit_due,deleted_at';
+// Orders keep their database ID. The daily number includes cancelled and deleted
+// orders so an issued number is never reused, and separates test from live orders.
+const dayStart='(orders.created_at - ((orders.created_at + '+offset+') % '+day+'))';
+const dailyNumber='(SELECT COUNT(*)::integer FROM orders AS earlier WHERE earlier.created_at >= '+dayStart+
+ ' AND earlier.created_at < '+dayStart+' + '+day+' AND earlier.is_test=orders.is_test AND earlier.number<=orders.number) AS daily_number';
+const staffFields='number,name,mobile,note,mode,payment,lines,subtotal,packaging,status,created_at,is_test,payment_state,paid_at,credit_due,deleted_at,'+dailyNumber;
 function withinHours(){
  const time=new Date(Date.now()+offset);
  const minutes=time.getUTCHours()*60+time.getUTCMinutes();
@@ -35,8 +40,8 @@ async function options(db,env){
  return {sold:row.sold,paused:row.paused==='1',open:withinHours(),live:env.ORDER_MODE==='live',pushKey:env.PUSH_PRIVATE&&env.PUSH_SUBJECT?env.PUSH_PUBLIC||null:null,packaging:env.PACKAGING_RULE||'order-plus-pizza'};
 }
 function receipt(row){
- const {number,name,note,mode,payment,status,subtotal,packaging,is_test,payment_state}=row;
- return {number,name,note,mode,payment,status,subtotal,packaging,is_test,payment_state,total:subtotal+packaging};
+ const {number,daily_number,name,note,mode,payment,status,subtotal,packaging,is_test,payment_state}=row;
+ return {number,daily_number,name,note,mode,payment,status,subtotal,packaging,is_test,payment_state,total:subtotal+packaging};
 }
 const encode64=value=>btoa(String.fromCharCode(...value)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
 const encodeJson=data=>encode64(new TextEncoder().encode(JSON.stringify(data)));
@@ -81,7 +86,7 @@ async function staffReport(db,date){
  const [history, trend, paid, credits]=await db.batch([
   db.prepare('SELECT '+staffFields+' FROM orders WHERE deleted_at IS NULL AND is_test=0 AND created_at>=? AND created_at<? ORDER BY number DESC').bind(start,end),
   db.prepare("SELECT created_at,subtotal+packaging AS total FROM orders WHERE deleted_at IS NULL AND is_test=0 AND status='complete' AND created_at>=? AND created_at<?").bind(weekStart,end),
-  db.prepare("SELECT number,name,paid_at,subtotal+packaging AS total FROM orders WHERE deleted_at IS NULL AND is_test=0 AND payment_state='paid' AND paid_at>=? AND paid_at<? ORDER BY paid_at DESC").bind(weekStart,end),
+  db.prepare("SELECT number,name,paid_at,subtotal+packaging AS total,"+dailyNumber+" FROM orders WHERE deleted_at IS NULL AND is_test=0 AND payment_state='paid' AND paid_at>=? AND paid_at<? ORDER BY paid_at DESC").bind(weekStart,end),
   db.prepare("SELECT "+staffFields+" FROM orders WHERE deleted_at IS NULL AND is_test=0 AND payment_state='credit' AND status!='cancelled' ORDER BY credit_due,number").bind()
  ]);
  const totals=Array.from({length:7},(_,i)=>({date:indiaDate(weekStart+i*day),sales:0,received:0}));
@@ -201,7 +206,7 @@ async function api(request,env,path,ctx){
  }
  const match=path.match(/^\/api\/orders\/([0-9a-f-]{36})$/);
  if(match&&request.method==='GET'){
-  const row=await db.prepare('SELECT * FROM orders WHERE token=?').bind(match[1]).first();
+  const row=await db.prepare('SELECT orders.*,'+dailyNumber+' FROM orders WHERE token=?').bind(match[1]).first();
   return row&&!row.deleted_at?json(receipt(row)):fail('Order link not found.',404);
  }
  if(path!=='/api/orders'||request.method!=='POST')return fail('Page not found.',404);
@@ -213,7 +218,7 @@ async function api(request,env,path,ctx){
  const note=typeof body.note==='string'?body.note.trim():'';
  if(!/^[0-9a-f-]{36}$/.test(token)||!name||name.length>60||!/^([0-9]{10})?$/.test(mobile)||note.length>300||
  !['dine-in','takeaway'].includes(mode)||!Array.isArray(items)||!items.length||items.length>40)return fail('Check your order and contact details.');
- const existing=await db.prepare('SELECT * FROM orders WHERE token=?').bind(token).first();
+ const existing=await db.prepare('SELECT orders.*,'+dailyNumber+' FROM orders WHERE token=?').bind(token).first();
  if(existing)return existing.deleted_at?fail('This order was removed.',410):json(receipt(existing));
  const config=await options(db,env);
  const isTest=!!env.ORDER_TEST_CODE&&body.test===env.ORDER_TEST_CODE;
@@ -229,9 +234,12 @@ async function api(request,env,path,ctx){
  const other=lines.reduce((sum,line)=>sum+(line.pizza?0:line.qty),0);
  const packaging=mode==='dine-in'?0:config.packaging==='highest'?pizzas?20:10:pizzas*20+(config.packaging==='per-item'?other*10:other?10:0);
  const placeholders=lines.map(()=>'?').join(',');
- const row=await db.prepare("INSERT INTO orders(token,name,mobile,note,mode,payment,lines,subtotal,packaging,created_at,is_test,status,payment_state) SELECT ?,?,?,?,?,?,?,?,?,?,?,'placed','unpaid' WHERE NOT EXISTS (SELECT 1 FROM sold_out WHERE item IN ("+placeholders+")) ON CONFLICT(token) DO NOTHING RETURNING *")
- .bind(token,name,mobile,note,mode,payment,JSON.stringify(lines),subtotal,packaging,Date.now(),isTest?1:0,...lines.map(l=>l.id)).first();
- const saved=row||await db.prepare('SELECT * FROM orders WHERE token=?').bind(token).first();
+ const {row,saved}=await db.serializeOrder(async transaction=>{
+  const row=await transaction.prepare("INSERT INTO orders(token,name,mobile,note,mode,payment,lines,subtotal,packaging,created_at,is_test,status,payment_state) SELECT ?,?,?,?,?,?,?,?,?,?,?,'placed','unpaid' WHERE NOT EXISTS (SELECT 1 FROM sold_out WHERE item IN ("+placeholders+")) ON CONFLICT(token) DO NOTHING RETURNING number")
+   .bind(token,name,mobile,note,mode,payment,JSON.stringify(lines),subtotal,packaging,Date.now(),isTest?1:0,...lines.map(l=>l.id)).first();
+  const saved=await transaction.prepare('SELECT orders.*,'+dailyNumber+' FROM orders WHERE token=?').bind(token).first();
+  return {row,saved};
+ });
  if(saved?.deleted_at)return fail('This order was removed.',410);
  if(row&&!isTest&&staffPushKey(env))ctx.waitUntil(notifyStaff(db,env).catch(error=>console.error('Staff alerts:',error.code||error.name)));
  return saved?json(receipt(saved)):fail('An item just sold out. Please review your basket.',409);

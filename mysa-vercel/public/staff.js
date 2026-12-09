@@ -25,6 +25,7 @@ function orderButton(order,action,label){
 const orderTime=new Intl.DateTimeFormat('en-IN',{
  timeZone:'Asia/Kolkata',day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit',hour12:true
 });
+const orderLabel=order=>'#'+(order.daily_number??order.number);
 function orderCard(order){
  const total=order.subtotal+order.packaging;
  const next={placed:'Accept & start preparing',awaiting_payment:'Accept & start preparing',assembling:'Mark ready',ready:order.mode==='takeaway'?'Mark collected':'Mark served'}[order.status];
@@ -33,7 +34,7 @@ function orderCard(order){
  const actions=order.deleted_at?orderButton(order,'restore','Restore order'):(next?orderButton(order,'advance',next):'')+(cancel?orderButton(order,'cancel','Cancel order'):'')+
   (settle?orderButton(order,'paid','Record payment')+orderButton(order,'credit',order.credit_due?'Edit credit due date':'Save as credit'):'')+orderButton(order,'delete','Delete order');
  const due=order.payment_state==='credit'?' · Due '+escapeText(order.credit_due):'';
- return '<article class="staff-order"><h3>#'+order.number+' · '+escapeText(order.name)+(order.is_test?' · Test':'')+'</h3><p>'+order.mode+' · <b>'+(order.status==='ready'&&order.mode==='dine-in'?'Ready to serve':captions[order.status])+'</b> · '+money(total)+'</p>'+
+ return '<article class="staff-order"><h3>'+orderLabel(order)+' · '+escapeText(order.name)+(order.is_test?' · Test':'')+'</h3><p>'+order.mode+' · <b>'+(order.status==='ready'&&order.mode==='dine-in'?'Ready to serve':captions[order.status])+'</b> · '+money(total)+'</p>'+
   '<p>Placed '+orderTime.format(order.created_at)+' IST</p>'+
   (order.status==='cancelled'?'':'<p>'+payments[order.payment_state]+due+'</p>')+
   '<ul>'+JSON.parse(order.lines).map(l=>'<li>'+l.qty+' × '+escapeText(l.name)+((l.category||(items[l.id]?.name===l.name||l.pizza?items[l.id]?.group:''))?' · '+escapeText(l.category||items[l.id]?.group):'')+(l.option?' · '+escapeText(l.option):'')+'</li>').join('')+'</ul>'+
@@ -87,7 +88,7 @@ async function loadReport(){
    salesChart(data.totals)+'<details><summary>View daily figures as a table</summary>'+
    reportTable('Last seven days',['Date','Served order value','Money received'],data.totals.map(d=>[escapeText(d.date),money(d.sales),money(d.received)]))+'</details>'+
    reportTable('Bestsellers for '+escapeText(data.date),['Dish','Units','Orders'],data.top.map(r=>[escapeText(r.name),r.units,r.orders]))+
-   reportTable('Payments recorded on '+escapeText(data.date),['Order','Guest','Received'],data.payments.map(r=>['#'+r.number,escapeText(r.name),money(r.total)]));
+   reportTable('Payments recorded on '+escapeText(data.date),['Order','Guest','Received'],data.payments.map(r=>[orderLabel(r),escapeText(r.name),money(r.total)]));
   updateCards(document.querySelector('#history-list'),data.history,'No orders were placed on this date.');
  }catch(error){if(id===reportRequest)feedback.textContent=error.message}
 }
@@ -146,14 +147,14 @@ panel.onclick=e=>{
   creditForm.elements.due.min=state.today;
   const nextWeek=new Date(Date.parse(state.today+'T12:00:00Z')+7*86400000).toISOString().slice(0,10);
   creditForm.elements.due.value=order.credit_due>=state.today?order.credit_due:nextWeek;
-  document.querySelector('#credit-order').textContent='#'+number+' · '+order.name+' · '+money(order.subtotal+order.packaging);
+  document.querySelector('#credit-order').textContent=orderLabel(order)+' · '+order.name+' · '+money(order.subtotal+order.packaging);
   document.querySelector('#credit-error').textContent='';
   creditDialog.showModal();
  }else if(action==='delete'){
-  if(confirm('Delete order #'+number+'? It will be excluded from sales and credit totals.'))run({action,number});
+  if(confirm('Delete order '+orderLabel(order)+'? It will be excluded from sales and credit totals.'))run({action,number});
  }else if(action==='restore'){
   run({action,number});
- }else if(action==='advance'||confirm(action==='cancel'?'Cancel order #'+number+'?':'Record '+money(order.subtotal+order.packaging)+' received for order #'+number+'?')){
+ }else if(action==='advance'||confirm(action==='cancel'?'Cancel order '+orderLabel(order)+'?':'Record '+money(order.subtotal+order.packaging)+' received for order '+orderLabel(order)+'?')){
   run({action,number,status:order.status});
  }
 };
