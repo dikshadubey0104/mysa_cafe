@@ -1,3 +1,4 @@
+import { ledgerRoute } from './ledger.js';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 const menu=JSON.parse(readFileSync(new URL('../public/data.js',import.meta.url),'utf8').trim().replace(/^const menu=/,'').replace(/;$/,''));
@@ -150,6 +151,7 @@ async function api(request,env,path,ctx){
  }
  if(path.startsWith('/api/staff')){
   if(!await authenticated(request,env))return fail('Enter the staff access key.',401);
+  if(path==='/api/staff/ledger')return await ledgerRoute(request,db);
   if(path==='/api/staff/push'&&request.method==='POST'){
    if(!staffPushKey(env))return fail('Background alerts are unavailable.',503);
    const {action,endpoint}=await request.json();

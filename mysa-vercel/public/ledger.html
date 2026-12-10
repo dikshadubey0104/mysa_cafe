@@ -1,0 +1,609 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mysa Cafe — Smoke & Tab Ledger</title>
+    <!-- Tailwind CSS -->
+    <!-- Google Fonts: Lexend & Atkinson Hyperlegible for Dyslexic-Friendly Readability -->
+    <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Lexend:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <style>
+        /* Dyslexic-friendly & cozy Mysa Cafe theme */
+        #ledger-app[hidden], #ledger-login[hidden] { display: none !important; }
+        body {
+            font-family: 'Lexend', 'Atkinson Hyperlegible', sans-serif;
+            background-color: #FAF7F2; /* Warm cream / oat milk background reduces glare */
+            color: #1B362D; /* Deep forest pine green from Mysa Cafe logo */
+            letter-spacing: 0.025em;
+            word-spacing: 0.08em;
+            line-height: 1.65;
+        }
+        .num-font {
+            font-family: 'Atkinson Hyperlegible', 'Lexend', sans-serif;
+            font-variant-numeric: tabular-nums;
+            letter-spacing: 0.04em;
+        }
+        /* Soft, cute card styling */
+        .mysa-card {
+            background-color: #FFFDF9;
+            border: 2px solid #E6DFD3;
+            border-radius: 1.5rem;
+            box-shadow: 0 4px 14px rgba(27, 54, 45, 0.04);
+        }
+        /* Zebra striping for easy visual tracking across rows */
+        .dyslexic-row:nth-child(even) {
+            background-color: #F4EFE6;
+        }
+        .dyslexic-row:nth-child(odd) {
+            background-color: #FFFDF9;
+        }
+        .dyslexic-row:hover {
+            background-color: #EBF2EE;
+        }
+        /* Custom subtle scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #F4EFE6;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #C5BBAE;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #9E9283;
+        }
+    </style>
+    <link rel="stylesheet" href="/ledger.css">
+</head>
+<body class="antialiased min-h-screen flex flex-col selection:bg-[#D5E3DC] selection:text-[#1B362D]">
+
+    <section id="ledger-login" class="max-w-md w-full mx-auto p-6 my-12">
+        <a href="/staff" class="text-sm underline">Staff orders</a>
+        <h1 class="text-2xl font-bold mb-4">Mysa Smoke &amp; Tab Ledger</h1>
+        <form id="ledger-login-form" class="space-y-3">
+            <label for="ledger-key" class="block font-bold">Staff access key</label>
+            <input id="ledger-key" type="password" autocomplete="current-password" required class="block w-full rounded-xl border p-3">
+            <button class="bg-[#1B362D] text-white rounded-xl px-4 py-3 font-bold">Open ledger</button>
+        </form>
+        <p id="ledger-login-status" role="status" class="mt-3"></p>
+    </section>
+    <div id="ledger-app" hidden>
+    <div class="bg-[#E6B86A] px-4 py-2 flex flex-wrap items-center justify-between gap-3 font-bold text-sm">
+        <a href="/staff" class="underline">← Staff orders</a>
+        <button id="ledger-signout" class="underline">Sign out</button>
+    </div>
+    <p id="ledger-sync" role="status" class="px-4 py-2 text-sm font-bold"></p>
+    <!-- Top Navigation / Header -->
+    <header class="bg-[#1B362D] text-[#FAF7F2] sticky top-0 z-30 shadow-md border-b-4 border-[#8DA899]">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center space-x-3.5">
+                <!-- Custom Crisp Vector Recreation of the Mysa Cafe Logo -->
+                <div class="w-12 h-12 rounded-full bg-[#FAF7F2] p-1 shadow-inner border-2 border-[#8DA899] flex items-center justify-center shrink-0">
+                    <svg viewBox="0 0 120 120" class="w-full h-full" xmlns="http://www.w3.org/2000/svg" aria-label="Mysa Cafe Logo">
+                        <circle cx="60" cy="60" r="56" fill="#FAF7F2" stroke="#1B362D" stroke-width="2.5"/>
+                        <!-- Mountain Peaks -->
+                        <path d="M32 46 L52 24 L62 39 L70 30 L85 46" fill="none" stroke="#1B362D" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+                        <!-- Little Leaves -->
+                        <path d="M81 33 Q84 26 88 26 Q87 32 81 33 Z" fill="#6F8A7E"/>
+                        <path d="M85 37 Q90 32 94 33 Q91 38 85 37 Z" fill="#6F8A7E"/>
+                        <!-- Coffee Cup -->
+                        <path d="M31 50 C31 74 44 82 58 82 C72 82 84 74 84 50 Z" fill="none" stroke="#1B362D" stroke-width="3.5" stroke-linejoin="round"/>
+                        <path d="M33 52 Q58 55 82 52" fill="none" stroke="#1B362D" stroke-width="2.5" stroke-linecap="round"/>
+                        <!-- Cup Handle -->
+                        <path d="M84 54 C95 54 96 68 83 70" fill="none" stroke="#1B362D" stroke-width="3.5" stroke-linecap="round"/>
+                        <!-- Text -->
+                        <text x="54" y="99" font-family="'Lexend', sans-serif" font-size="17" font-weight="600" fill="#1B362D" text-anchor="middle">Mysa</text>
+                        <text x="77" y="109" font-family="'Lexend', sans-serif" font-size="9.5" font-weight="500" fill="#4A6359" text-anchor="middle">café</text>
+                    </svg>
+                </div>
+                <div>
+                    <div class="flex items-center space-x-2">
+                        <h1 class="font-bold text-xl tracking-wide text-[#FAF7F2]">Mysa Café</h1>
+                        <a href="https://www.instagram.com/mysa_cafe/" target="_blank" rel="noopener noreferrer" 
+                           class="inline-flex items-center space-x-1 bg-[#2B4F43] hover:bg-[#3A6657] text-[#D5E3DC] px-2.5 py-0.5 rounded-full text-xs font-medium transition border border-[#4D7A6B]"
+                           title="Visit @mysa_cafe on Instagram">
+                            <span aria-hidden="true" class="w-3.5 h-3.5">◎</span>
+                            <span>@mysa_cafe</span>
+                        </a>
+                    </div>
+                    <p id="currentDate" class="text-xs text-[#B8CEC3] mt-0.5"></p>
+                </div>
+            </div>
+            
+            <!-- View Switcher & Quick Actions -->
+            <div class="flex items-center space-x-2 sm:space-x-3">
+                <!-- Tab Navigation: Today vs Insights -->
+                <div class="bg-[#12261F] p-1 rounded-2xl flex items-center border border-[#2E5245]">
+                    <button id="navTodayBtn" onclick="switchView('today')" class="px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold bg-[#E6B86A] text-[#1B362D] shadow-xs transition flex items-center space-x-1.5">
+                        <span aria-hidden="true" class="w-4 h-4">☕</span>
+                        <span>Today's Counter</span>
+                    </button>
+                    <button id="navTrendsBtn" onclick="switchView('trends')" class="px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold text-[#B8CEC3] hover:text-white transition flex items-center space-x-1.5">
+                        <span aria-hidden="true" class="w-4 h-4">▥</span>
+                        <span>Weekly & Monthly</span>
+                    </button>
+                </div>
+
+                <button onclick="exportSummary()" class="bg-[#27493D] hover:bg-[#335E4F] text-[#FAF7F2] px-3 py-2 rounded-2xl text-xs sm:text-sm font-semibold flex items-center space-x-1.5 transition border border-[#457363]" title="Copy report for WhatsApp">
+                    <span aria-hidden="true" class="w-4 h-4 text-[#E6B86A]">⧉</span>
+                    <span class="hidden md:inline">Copy Report</span>
+                </button>
+                <button onclick="openEndOfDayModal()" class="bg-[#E6B86A] hover:bg-[#F0C67D] text-[#1B362D] px-3.5 py-2 rounded-2xl text-xs sm:text-sm font-bold flex items-center space-x-1.5 transition shadow-sm">
+                    <span aria-hidden="true" class="w-4 h-4">◷</span>
+                    <span>Close Day</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- VIEW 1: TODAY'S COUNTER -->
+    <main id="todayView" class="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+        <!-- Cozy Live Profit/Loss Mood Banner -->
+        <section id="profitMoodBanner" class="mysa-card p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-gradient-to-r from-[#FFFDF9] to-[#F2F7F4]">
+            <div class="flex items-center space-x-3.5">
+                <div id="moodEmojiBox" class="w-12 h-12 rounded-2xl bg-[#E1EFE7] text-[#1B362D] flex items-center justify-center text-2xl shrink-0 border border-[#C2DCD0]">
+                    ☕
+                </div>
+                <div>
+                    <div class="flex items-center space-x-2">
+                        <span id="moodBadge" class="px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider bg-[#D5E3DC] text-[#1B362D]">
+                            Status: Warming Up
+                        </span>
+                    </div>
+                    <h2 id="moodHeadline" class="font-bold text-base sm:text-lg text-[#1B362D] mt-1">
+                        Ready for a cozy day at Mysa Café!
+                    </h2>
+                    <p id="moodSubtext" class="text-xs sm:text-sm text-[#546E64]">
+                        Log your first smoke sale to track today's profit & mountain-high vibes.
+                    </p>
+                </div>
+            </div>
+            <button onclick="openEndOfDayModal()" class="w-full sm:w-auto px-4 py-2.5 rounded-2xl bg-[#1B362D] hover:bg-[#274B3F] text-[#FAF7F2] text-xs sm:text-sm font-bold flex items-center justify-center space-x-2 transition shrink-0">
+                <span aria-hidden="true" class="w-4 h-4 text-[#E6B86A]">•</span>
+                <span>Check End-of-Day Profit/Loss</span>
+            </button>
+        </section>
+
+        <!-- KPI Summary Strip -->
+        <section class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <!-- Total Revenue -->
+            <div class="mysa-card p-5 flex flex-col justify-between">
+                <div class="flex items-center justify-between text-[#546E64] mb-2">
+                    <span class="text-xs font-bold uppercase tracking-wider">Total Sales</span>
+                    <div class="p-2 bg-[#E6F0EC] text-[#1B362D] rounded-xl">
+                        <span aria-hidden="true" class="w-4 h-4">•</span>
+                    </div>
+                </div>
+                <div>
+                    <div id="kpiRevenue" class="text-2xl sm:text-3xl font-bold text-[#1B362D] num-font">₹0</div>
+                    <p id="kpiSticksSold" class="text-xs text-[#546E64] mt-1 font-medium">0 sticks sold today</p>
+                </div>
+            </div>
+
+            <!-- Net Profit / Loss -->
+            <div id="kpiProfitCard" class="mysa-card p-5 flex flex-col justify-between">
+                <div class="flex items-center justify-between text-[#546E64] mb-2">
+                    <span id="kpiProfitLabel" class="text-xs font-bold uppercase tracking-wider">Net Profit</span>
+                    <div id="kpiProfitIcon" class="p-2 bg-[#FEF3C7] text-[#92400E] rounded-xl">
+                        <span aria-hidden="true" class="w-4 h-4">•</span>
+                    </div>
+                </div>
+                <div>
+                    <div id="kpiProfit" class="text-2xl sm:text-3xl font-bold text-[#1E6B4B] num-font">₹0</div>
+                    <p id="kpiCost" class="text-xs text-[#546E64] mt-1 font-medium">Morning Stock Cost: ₹0</p>
+                </div>
+            </div>
+
+            <!-- Cash Collected -->
+            <div class="mysa-card p-5 flex flex-col justify-between">
+                <div class="flex items-center justify-between text-[#546E64] mb-2">
+                    <span class="text-xs font-bold uppercase tracking-wider">Cash in Till</span>
+                    <div class="p-2 bg-[#E0F2FE] text-[#075985] rounded-xl">
+                        <span aria-hidden="true" class="w-4 h-4">•</span>
+                    </div>
+                </div>
+                <div>
+                    <div id="kpiCash" class="text-2xl sm:text-3xl font-bold text-[#1B362D] num-font">₹0</div>
+                    <p class="text-xs text-[#546E64] mt-1 font-medium">Cash + Settled Tabs</p>
+                </div>
+            </div>
+
+            <!-- Pending Tabs (Udhaar) -->
+            <div class="mysa-card p-5 border-[#E8C5B8] bg-[#FFF9F6] flex flex-col justify-between">
+                <div class="flex items-center justify-between text-[#9A3412] mb-2">
+                    <span class="text-xs font-bold uppercase tracking-wider">Open Tabs</span>
+                    <div class="p-2 bg-[#FFEDD5] text-[#9A3412] rounded-xl">
+                        <span aria-hidden="true" class="w-4 h-4">•</span>
+                    </div>
+                </div>
+                <div>
+                    <div id="kpiPending" class="text-2xl sm:text-3xl font-bold text-[#B45309] num-font">₹0</div>
+                    <p id="kpiActiveTabs" class="text-xs text-[#9A3412]/80 mt-1 font-medium">0 friends on tab</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- Main Workspace Grid -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+            <!-- LEFT COLUMN: Cute Dyslexic-Friendly Tabulation + Quick Sale POS (7 cols) -->
+            <div class="lg:col-span-7 space-y-6">
+
+                <!-- 1. Cute & Dyslexic-Friendly Morning Stock Tabulation -->
+                <div class="mysa-card overflow-hidden">
+                    <div class="p-5 border-b-2 border-[#E6DFD3] flex flex-wrap items-center justify-between gap-2 bg-[#F4EFE6]">
+                        <div class="flex items-center space-x-2.5">
+                            <span class="text-xl" aria-hidden="true">🌿</span>
+                            <div>
+                                <h2 class="font-bold text-lg text-[#1B362D]">Morning Stock & Prices</h2>
+                                <p class="text-xs text-[#546E64]">Clear rows & generous spacing for effortless reading</p>
+                            </div>
+                        </div>
+                        <button onclick="openAddBrandModal()" class="text-xs font-bold bg-[#1B362D] hover:bg-[#2A5244] text-[#FAF7F2] px-4 py-2 rounded-2xl flex items-center space-x-1.5 transition shadow-xs">
+                            <span aria-hidden="true" class="w-4 h-4 text-[#E6B86A]">+</span>
+                            <span>Add Smoke</span>
+                        </button>
+                    </div>
+
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr class="border-b-2 border-[#E6DFD3] text-xs font-bold uppercase tracking-wider text-[#1B362D] bg-[#EFE9DD]">
+                                    <th class="py-4 px-5">Cigarette Name</th>
+                                    <th class="py-4 px-3 text-center">Morning Qty</th>
+                                    <th class="py-4 px-3 text-center">Buy ₹</th>
+                                    <th class="py-4 px-3 text-center">Sell ₹</th>
+                                    <th class="py-4 px-5 text-right">Left</th>
+                                </tr>
+                            </thead>
+                            <tbody id="inventoryTableBody" class="divide-y-2 divide-[#E6DFD3] text-base">
+                                <!-- Populated via JS -->
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="px-5 py-3 bg-[#F4EFE6] text-xs text-[#546E64] flex flex-wrap items-center justify-between gap-2 border-t-2 border-[#E6DFD3]">
+                        <span>✨ Tap any box to edit morning stock or price</span>
+                        <span class="font-bold text-[#1B362D]">1 Box = 10 or 20 sticks</span>
+                    </div>
+                </div>
+
+                <!-- 2. Quick Sale & Tab Logger -->
+                <div class="mysa-card p-5 sm:p-6">
+                    <div class="flex items-center justify-between mb-5">
+                        <div class="flex items-center space-x-2.5">
+                            <div class="p-2 bg-[#FEF3C7] text-[#92400E] rounded-2xl">
+                                <span aria-hidden="true" class="w-5 h-5">•</span>
+                            </div>
+                            <h2 class="font-bold text-lg text-[#1B362D]">Quick Counter Entry</h2>
+                        </div>
+                        <span class="text-xs font-bold px-3 py-1 rounded-full bg-[#E6F0EC] text-[#1B362D]">1-Tap Log</span>
+                    </div>
+
+                    <div class="space-y-5">
+                        <!-- Step 1: Select Cigarette -->
+                        <div>
+                            <label class="block text-xs font-bold uppercase tracking-wider text-[#546E64] mb-2.5">1. Pick Cigarette</label>
+                            <div id="saleBrandSelector" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                                <!-- Populated via JS -->
+                            </div>
+                        </div>
+
+                        <!-- Step 2: Quantity & Customer -->
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+                            <!-- Quantity Counter -->
+                            <div>
+                                <label class="block text-xs font-bold uppercase tracking-wider text-[#546E64] mb-2">2. How Many Sticks?</label>
+                                <div class="flex items-center space-x-2.5">
+                                    <button type="button" onclick="adjustSaleQty(-1)" class="w-12 h-12 rounded-2xl bg-[#F4EFE6] hover:bg-[#E6DFD3] active:scale-95 flex items-center justify-center font-bold text-xl text-[#1B362D] border-2 border-[#DCD3C4] transition">
+                                        −
+                                    </button>
+                                    <input type="number" id="saleQtyInput" value="1" min="1" class="w-full h-12 text-center font-bold text-xl num-font bg-[#FFFDF9] border-2 border-[#DCD3C4] rounded-2xl focus:outline-none focus:border-[#1B362D]" oninput="updateSalePreview()">
+                                    <button type="button" onclick="adjustSaleQty(1)" class="w-12 h-12 rounded-2xl bg-[#F4EFE6] hover:bg-[#E6DFD3] active:scale-95 flex items-center justify-center font-bold text-xl text-[#1B362D] border-2 border-[#DCD3C4] transition">
+                                        +
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Customer Selector -->
+                            <div>
+                                <label class="block text-xs font-bold uppercase tracking-wider text-[#546E64] mb-2">3. Who is Buying?</label>
+                                <select id="saleCustomerSelect" onchange="handleCustomerSelectChange()" class="w-full h-12 px-3.5 bg-[#FFFDF9] border-2 border-[#DCD3C4] rounded-2xl font-semibold text-sm text-[#1B362D] focus:outline-none focus:border-[#1B362D]">
+                                    <!-- Populated via JS -->
+                                </select>
+                            </div>
+                        </div>
+
+                        <!-- Optional New Customer Input -->
+                        <div id="newCustomerInputWrapper" class="hidden bg-[#FEF9EC] p-4 rounded-2xl border-2 border-[#F3D899]">
+                            <label class="block text-xs font-bold text-[#78350F] mb-1.5">Type New Friend's Name</label>
+                            <input type="text" maxlength="120" id="newCustomerNameInput" placeholder="e.g. Rohan" class="w-full px-3.5 py-2.5 bg-white border-2 border-[#E6C273] rounded-xl text-sm font-medium focus:outline-none focus:border-[#1B362D]">
+                        </div>
+
+                        <!-- Action Buttons -->
+                        <div class="pt-2 flex flex-col sm:flex-row gap-3">
+                            <button type="button" onclick="recordSale('tab')" id="btnAddToTab" class="flex-1 bg-[#1B362D] hover:bg-[#274B3F] active:scale-[0.99] text-[#FAF7F2] font-bold py-4 px-5 rounded-2xl shadow-sm flex items-center justify-center space-x-2 transition">
+                                <span aria-hidden="true" class="w-5 h-5 text-[#E6B86A]">•</span>
+                                <span>Put on Tab (<span id="previewTotalTab" class="num-font">₹0</span>)</span>
+                            </button>
+                            <button type="button" onclick="recordSale('cash')" class="flex-1 bg-[#2E7D5B] hover:bg-[#25664A] active:scale-[0.99] text-white font-bold py-4 px-5 rounded-2xl shadow-sm flex items-center justify-center space-x-2 transition">
+                                <span aria-hidden="true" class="w-5 h-5">•</span>
+                                <span>Paid Cash (<span id="previewTotalCash" class="num-font">₹0</span>)</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 3. Recent Activity Log -->
+                <div class="mysa-card overflow-hidden">
+                    <div class="p-5 border-b-2 border-[#E6DFD3] flex items-center justify-between bg-[#F4EFE6]">
+                        <div class="flex items-center space-x-2">
+                            <span aria-hidden="true" class="w-5 h-5 text-[#1B362D]">•</span>
+                            <h2 class="font-bold text-base text-[#1B362D]">Today's Activity Feed</h2>
+                        </div>
+                        <span id="logCountBadge" class="text-xs font-bold bg-[#E6DFD3] text-[#1B362D] px-3 py-1 rounded-full">0 entries</span>
+                    </div>
+                    <div id="activityLogList" class="divide-y-2 divide-[#EFE9DD] max-h-72 overflow-y-auto">
+                        <!-- Populated via JS -->
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- RIGHT COLUMN: Customer Open Tabs (5 cols) -->
+            <div class="lg:col-span-5 space-y-4">
+                <div class="mysa-card overflow-hidden">
+                    <div class="p-5 border-b-2 border-[#E6DFD3] bg-[#F4EFE6] flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <h2 class="font-bold text-lg text-[#1B362D] flex items-center gap-2">
+                                <span>☕ Regulars' Tabs</span>
+                            </h2>
+                            <p class="text-xs text-[#546E64] mt-0.5">Tap +1 for quick add or Settle when paid</p>
+                        </div>
+                        <button onclick="openAddCustomerModal()" class="text-xs font-bold bg-[#FFFDF9] hover:bg-[#E6DFD3] text-[#1B362D] border-2 border-[#DCD3C4] px-3.5 py-2 rounded-2xl flex items-center space-x-1.5 transition">
+                            <span aria-hidden="true" class="w-4 h-4 text-[#B45309]">•</span>
+                            <span>New Friend</span>
+                        </button>
+                    </div>
+
+                    <!-- Search / Filter Tabs -->
+                    <div class="px-4 py-3 border-b-2 border-[#EFE9DD] bg-[#FFFDF9]">
+                        <div class="relative">
+                            <span aria-hidden="true" class="w-4 h-4 text-[#546E64] absolute left-3.5 top-1/2 -translate-y-1/2">⌕</span>
+                            <input type="text" id="tabSearchInput" oninput="renderCustomerTabs()" placeholder="Search friend's name..." class="w-full pl-10 pr-4 py-2 bg-[#FAF7F2] border-2 border-[#E6DFD3] rounded-2xl text-sm font-medium focus:outline-none focus:border-[#1B362D]">
+                        </div>
+                    </div>
+
+                    <!-- Customer Cards List -->
+                    <div id="customerTabsContainer" class="p-4 space-y-3.5 max-h-[720px] overflow-y-auto bg-[#FAF7F2]/60">
+                        <!-- Populated via JS -->
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <!-- VIEW 2: WEEKLY & MONTHLY EARNINGS DASHBOARD -->
+    <main id="trendsView" class="hidden flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+        
+        <!-- Period Selector Header -->
+        <div class="mysa-card p-5 sm:p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-[#F4EFE6]">
+            <div>
+                <div class="flex items-center space-x-2">
+                    <span class="text-2xl">📈</span>
+                    <h2 class="font-bold text-xl text-[#1B362D]">Mysa Café Smoke Earnings Tracker</h2>
+                </div>
+                <p class="text-sm text-[#546E64] mt-1">Track whether your cigarette counter is growing or dipping over weeks and months.</p>
+            </div>
+            <div class="flex items-center bg-[#FFFDF9] p-1.5 rounded-2xl border-2 border-[#DCD3C4]">
+                <button id="periodWeekBtn" onclick="setTrendPeriod('week')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-[#1B362D] text-[#FAF7F2] transition">
+                    Last 7 Days (Weekly)
+                </button>
+                <button id="periodMonthBtn" onclick="setTrendPeriod('month')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold text-[#546E64] hover:text-[#1B362D] transition">
+                    Last 30 Days (Monthly)
+                </button>
+            </div>
+        </div>
+
+        <!-- Growth Comparison Banner -->
+        <section id="growthInsightCard" class="mysa-card p-5 sm:p-6 border-2 border-[#B8D4C6] bg-gradient-to-r from-[#EFF7F3] to-[#FFFDF9]">
+            <!-- Populated via JS -->
+        </section>
+
+        <!-- Period KPI Summary Cards -->
+        <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="mysa-card p-5">
+                <span class="text-xs font-bold uppercase tracking-wider text-[#546E64]">Period Revenue</span>
+                <div id="trendTotalRev" class="text-3xl font-bold text-[#1B362D] num-font mt-2">₹0</div>
+                <p id="trendTotalSticks" class="text-xs text-[#546E64] mt-1">0 sticks sold</p>
+            </div>
+            <div class="mysa-card p-5">
+                <span class="text-xs font-bold uppercase tracking-wider text-[#546E64]">Period Net Profit</span>
+                <div id="trendTotalProfit" class="text-3xl font-bold text-[#1E6B4B] num-font mt-2">₹0</div>
+                <p id="trendProfitMargin" class="text-xs text-[#546E64] mt-1">0% profit margin</p>
+            </div>
+            <div class="mysa-card p-5">
+                <span class="text-xs font-bold uppercase tracking-wider text-[#546E64]">Daily Avg Profit</span>
+                <div id="trendAvgProfit" class="text-3xl font-bold text-[#1B362D] num-font mt-2">₹0</div>
+                <p class="text-xs text-[#546E64] mt-1">Per active day</p>
+            </div>
+            <div class="mysa-card p-5">
+                <span class="text-xs font-bold uppercase tracking-wider text-[#546E64]">Best Day</span>
+                <div id="trendBestDay" class="text-2xl font-bold text-[#92400E] num-font mt-2">—</div>
+                <p id="trendBestDayVal" class="text-xs text-[#546E64] mt-1">₹0 profit</p>
+            </div>
+        </section>
+
+        <!-- Visual Bar Chart & Daily History Table -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <!-- Bar Chart -->
+            <div class="lg:col-span-7 mysa-card p-5 sm:p-6 flex flex-col justify-between">
+                <div class="flex items-center justify-between mb-4">
+                    <div>
+                        <h3 class="font-bold text-lg text-[#1B362D]">Profit & Loss Trend</h3>
+                        <p class="text-xs text-[#546E64]">Includes live data from Today's Counter</p>
+                    </div>
+                    <div class="flex items-center space-x-3 text-xs font-bold">
+                        <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-[#2E7D5B]"></span> Profit</span>
+                        <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-[#C2410C]"></span> Loss</span>
+                    </div>
+                </div>
+                
+                <!-- Custom Responsive Bar Chart Container -->
+                <div id="trendChartContainer" class="h-64 flex items-end justify-between gap-2 pt-8 pb-2 px-2 border-b-2 border-[#E6DFD3] overflow-x-auto">
+                    <!-- Populated via JS -->
+                </div>
+                <p class="text-xs text-[#546E64] mt-3 text-center">Hover or tap any bar to see exact daily revenue and profit/loss.</p>
+            </div>
+
+            <!-- Day-by-Day Breakdown Table -->
+            <div class="lg:col-span-5 mysa-card overflow-hidden flex flex-col">
+                <div class="p-5 border-b-2 border-[#E6DFD3] bg-[#F4EFE6] flex items-center justify-between">
+                    <h3 class="font-bold text-base text-[#1B362D]">Daily Ledger History</h3>
+                    <span class="text-xs font-bold text-[#546E64]">Newest First</span>
+                </div>
+                <div class="overflow-y-auto max-h-80">
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr class="border-b-2 border-[#E6DFD3] text-xs font-bold uppercase text-[#1B362D] bg-[#EFE9DD]">
+                                <th class="py-3 px-4">Date</th>
+                                <th class="py-3 px-3 text-right">Sales</th>
+                                <th class="py-3 px-4 text-right">Profit/Loss</th>
+                            </tr>
+                        </thead>
+                        <tbody id="historyTableBody" class="divide-y divide-[#E6DFD3] text-sm">
+                            <!-- Populated via JS -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Toast Notification Container -->
+    <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- Modal: End of Day Profit/Loss Summary & Close Day -->
+    <div id="endOfDayModal" class="fixed inset-0 bg-[#1B362D]/60 backdrop-blur-xs z-40 hidden items-center justify-center p-4">
+        <div class="bg-[#FFFDF9] rounded-3xl max-w-lg w-full p-6 sm:p-7 shadow-2xl border-2 border-[#E6DFD3] max-h-[90vh] overflow-y-auto">
+            <div class="flex items-center justify-between mb-4">
+                <div class="flex items-center space-x-2.5">
+                    <span class="text-2xl">🌙</span>
+                    <h3 class="font-bold text-xl text-[#1B362D]">Mysa Café — End of Day</h3>
+                </div>
+                <button onclick="closeModal('endOfDayModal')" class="text-[#546E64] hover:text-[#1B362D] p-1.5 rounded-xl bg-[#F4EFE6]">
+                    <span aria-hidden="true" class="w-5 h-5">×</span>
+                </button>
+            </div>
+
+            <!-- Dynamic Profit / Loss Verdict Box -->
+            <div id="eodVerdictBox" class="p-5 rounded-2xl border-2 mb-5">
+                <!-- Populated via JS -->
+            </div>
+
+            <!-- Breakdown Numbers -->
+            <div class="bg-[#F4EFE6] rounded-2xl p-4 space-y-2.5 text-sm border border-[#E6DFD3] mb-5">
+                <div class="flex justify-between">
+                    <span class="text-[#546E64] font-medium">Total Sticks Sold:</span>
+                    <span id="eodSticks" class="font-bold num-font text-[#1B362D]">0 sticks</span>
+                </div>
+                <div class="flex justify-between">
+                    <span class="text-[#546E64] font-medium">Total Sales Value:</span>
+                    <span id="eodRevenue" class="font-bold num-font text-[#1B362D]">₹0</span>
+                </div>
+                <div class="flex justify-between">
+                    <span class="text-[#546E64] font-medium">Cost of Sold Cigarettes:</span>
+                    <span id="eodSoldCost" class="font-bold num-font text-[#1B362D]">₹0</span>
+                </div>
+                <div class="flex justify-between pt-2 border-t border-[#DCD3C4]">
+                    <span class="text-[#546E64] font-medium">Full Morning Stock Outlay:</span>
+                    <span id="eodTotalBoughtCost" class="font-bold num-font text-[#546E64]">₹0</span>
+                </div>
+                <div class="flex justify-between">
+                    <span class="text-[#546E64] font-medium">Unsold Stock Value Left:</span>
+                    <span id="eodUnsoldValue" class="font-bold num-font text-[#1E6B4B]">₹0</span>
+                </div>
+            </div>
+
+            <p class="text-xs text-[#546E64] mb-4 leading-relaxed">
+                Closing the day saves today's profit/loss into your <strong>Weekly & Monthly Dashboard</strong> and resets today's sold counter for tomorrow morning.
+            </p>
+
+            <div class="space-y-2.5">
+                <button onclick="executeNewDay()" class="w-full py-3.5 px-4 bg-[#1B362D] hover:bg-[#274B3F] text-[#FAF7F2] rounded-2xl text-sm font-bold text-left flex items-center justify-between transition shadow-sm">
+                    <div>
+                        <div>Close shift and keep unpaid tabs</div>
+                        <div class="text-xs font-normal text-[#B8CEC3]">Records today's profit & carries friend tabs forward</div>
+                    </div>
+                    <span aria-hidden="true" class="w-5 h-5 text-[#E6B86A]">→</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Add New Cigarette Brand -->
+    <div id="addBrandModal" class="fixed inset-0 bg-[#1B362D]/60 backdrop-blur-xs z-40 hidden items-center justify-center p-4">
+        <div class="bg-[#FFFDF9] rounded-3xl max-w-md w-full p-6 shadow-2xl border-2 border-[#E6DFD3]">
+            <div class="flex items-center justify-between mb-4">
+                <h3 class="font-bold text-lg text-[#1B362D]">Add Cigarette Brand</h3>
+                <button onclick="closeModal('addBrandModal')" class="text-[#546E64] hover:text-[#1B362D] p-1">
+                    <span aria-hidden="true" class="w-5 h-5">×</span>
+                </button>
+            </div>
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-xs font-bold uppercase text-[#546E64] mb-1.5">Brand Name</label>
+                    <input type="text" maxlength="120" id="modalBrandName" placeholder="e.g. Classic Milds" class="w-full px-4 py-3 bg-white border-2 border-[#DCD3C4] rounded-2xl text-sm font-medium focus:outline-none focus:border-[#1B362D]">
+                </div>
+                <div class="grid grid-cols-3 gap-3">
+                    <div>
+                        <label class="block text-xs font-bold uppercase text-[#546E64] mb-1.5">Morning Qty</label>
+                        <input type="number" id="modalBrandBought" value="20" min="0" class="w-full px-3 py-2.5 bg-white border-2 border-[#DCD3C4] rounded-2xl text-sm num-font font-bold focus:outline-none focus:border-[#1B362D]">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold uppercase text-[#546E64] mb-1.5">Buy ₹/Stick</label>
+                        <input type="number" id="modalBrandBuyPrice" value="15" min="0" step="0.5" class="w-full px-3 py-2.5 bg-white border-2 border-[#DCD3C4] rounded-2xl text-sm num-font font-bold focus:outline-none focus:border-[#1B362D]">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold uppercase text-[#546E64] mb-1.5">Sell ₹/Stick</label>
+                        <input type="number" id="modalBrandSellPrice" value="18" min="0" step="0.5" class="w-full px-3 py-2.5 bg-white border-2 border-[#DCD3C4] rounded-2xl text-sm num-font font-bold focus:outline-none focus:border-[#1B362D]">
+                    </div>
+                </div>
+                <div class="pt-2 flex justify-end space-x-2">
+                    <button onclick="closeModal('addBrandModal')" class="px-4 py-2.5 rounded-2xl text-sm font-bold text-[#546E64] hover:bg-[#F4EFE6]">Cancel</button>
+                    <button onclick="saveNewBrand()" class="px-5 py-2.5 rounded-2xl text-sm font-bold bg-[#1B362D] text-[#FAF7F2] hover:bg-[#274B3F]">Add Brand</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Add New Customer Tab -->
+    <div id="addCustomerModal" class="fixed inset-0 bg-[#1B362D]/60 backdrop-blur-xs z-40 hidden items-center justify-center p-4">
+        <div class="bg-[#FFFDF9] rounded-3xl max-w-sm w-full p-6 shadow-2xl border-2 border-[#E6DFD3]">
+            <div class="flex items-center justify-between mb-4">
+                <h3 class="font-bold text-lg text-[#1B362D]">Open New Friend Tab</h3>
+                <button onclick="closeModal('addCustomerModal')" class="text-[#546E64] hover:text-[#1B362D] p-1">
+                    <span aria-hidden="true" class="w-5 h-5">×</span>
+                </button>
+            </div>
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-xs font-bold uppercase text-[#546E64] mb-1.5">Friend's Name</label>
+                    <input type="text" maxlength="120" id="modalCustomerName" placeholder="Enter name..." class="w-full px-4 py-3 bg-white border-2 border-[#DCD3C4] rounded-2xl text-sm font-medium focus:outline-none focus:border-[#1B362D]" onkeydown="if(event.key==='Enter') saveNewCustomer()">
+                </div>
+                <div class="pt-2 flex justify-end space-x-2">
+                    <button onclick="closeModal('addCustomerModal')" class="px-4 py-2.5 rounded-2xl text-sm font-bold text-[#546E64] hover:bg-[#F4EFE6]">Cancel</button>
+                    <button onclick="saveNewCustomer()" class="px-5 py-2.5 rounded-2xl text-sm font-bold bg-[#E6B86A] text-[#1B362D] hover:bg-[#F0C67D]">Create Tab</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    </div><script defer src="/ledger.js"></script>
+</body>
+</html>

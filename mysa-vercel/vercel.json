@@ -3,6 +3,7 @@
   "framework": null,
   "outputDirectory": "public",
   "rewrites": [
+    { "source": "/staff/ledger", "destination": "/ledger.html" },
     { "source": "/staff", "destination": "/staff.html" },
     { "source": "/api/:route*", "destination": "/api/handler?__route=:route*" }
   ],
