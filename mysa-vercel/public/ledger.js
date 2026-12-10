@@ -43,7 +43,7 @@
 
         function loadSnapshot(data) {
             revision = data.revision;
-            saved = data.ledger || emptyLedger();
+            saved = data.ledger || {...emptyLedger(), customers:data.regulars || []};
             restoreSnapshot();
         }
 

@@ -151,7 +151,7 @@ async function api(request,env,path,ctx){
  }
  if(path.startsWith('/api/staff')){
   if(!await authenticated(request,env))return fail('Enter the staff access key.',401);
-  if(path==='/api/staff/ledger')return await ledgerRoute(request,db);
+  if(path==='/api/staff/ledger')return await ledgerRoute(request,db,env.MYSA_LEDGER_REGULARS);
   if(path==='/api/staff/push'&&request.method==='POST'){
    if(!staffPushKey(env))return fail('Background alerts are unavailable.',503);
    const {action,endpoint}=await request.json();

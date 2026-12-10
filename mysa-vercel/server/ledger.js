@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 const integer = value => Number.isSafeInteger(value) && value >= 0;
 const money = value => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1e12;
 const string = (value, max) => typeof value === 'string' && value.length <= max;
@@ -18,11 +20,31 @@ function validLedger(ledger) {
   integer(h.sticks) && money(h.revenue) && money(h.cost) && Number.isFinite(h.profit));
 }
 
-export async function ledgerRoute(request, db) {
+function configuredRegulars(value, customers) {
+ const names = JSON.parse(value || '[]');
+ const normalize = name => name.trim().replace(/\s+/g, ' ').toLowerCase();
+ const known = new Set(customers.map(customer => normalize(customer.name)));
+ const additions = [];
+ for (const name of names) {
+  const normalized = normalize(name);
+  if (known.has(normalized) || !normalized) continue;
+  known.add(normalized);
+  additions.push({
+   id:'regular_'+createHash('sha256').update(normalized).digest('hex').slice(0,32),
+   name:name.trim(),balance:0,items:[]
+  });
+ }
+ return additions;
+}
+
+export async function ledgerRoute(request, db, regulars) {
  const json = (value, status = 200) => Response.json(value, {status, headers:{'Cache-Control':'no-store'}});
  if (request.method === 'GET') {
   const row = await db.prepare("SELECT value FROM settings WHERE key='smoke-ledger'").first();
-  return json(row ? JSON.parse(row.value) : {revision:null,ledger:null});
+  if (!row) return json({revision:null,ledger:null,regulars:configuredRegulars(regulars,[])});
+  const snapshot = JSON.parse(row.value);
+  snapshot.ledger.customers.push(...configuredRegulars(regulars,snapshot.ledger.customers));
+  return json(snapshot);
  }
  if (request.method !== 'POST') return json({error:'Unsupported method.'}, 405);
  const body = await request.text();
